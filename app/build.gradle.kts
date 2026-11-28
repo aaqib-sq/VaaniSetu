@@ -17,7 +17,7 @@ android {
 
     signingConfigs {
         create("ciDebug") {
-            storeFile = file(System.getenv("VAANISETU_KEYSTORE_PATH") ?: "vaanisetu-debug.keystore")
+            storeFile = rootProject.file(System.getenv("VAANISETU_KEYSTORE_PATH") ?: "app/vaanisetu-debug.keystore")
             storePassword = System.getenv("VAANISETU_KEYSTORE_PASSWORD") ?: "vaanisetu"
             keyAlias = System.getenv("VAANISETU_KEY_ALIAS") ?: "vaanisetu"
             keyPassword = System.getenv("VAANISETU_KEY_PASSWORD") ?: "vaanisetu"
@@ -26,7 +26,7 @@ android {
 
     buildTypes {
         debug {
-            val keystoreFile = file(System.getenv("VAANISETU_KEYSTORE_PATH") ?: "vaanisetu-debug.keystore")
+            val keystoreFile = rootProject.file(System.getenv("VAANISETU_KEYSTORE_PATH") ?: "app/vaanisetu-debug.keystore")
             if (keystoreFile.exists()) {
                 signingConfig = signingConfigs.getByName("ciDebug")
             }
