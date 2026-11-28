@@ -32,8 +32,8 @@ object PhoneticNormalizer {
         'प' to "p", 'फ' to "f", 'ब' to "b", 'भ' to "b", 'म' to "m",
         'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v",
         'श' to "s", 'ष' to "s", 'स' to "s", 'ह' to "h",
-        'क़' to "k", 'ख़' to "k", 'ग़' to "g", 'ज़' to "z", 'फ़' to "f",
-        'ड़' to "r", 'ढ़' to "r"
+        '\u0958' to "k", '\u0959' to "k", '\u095A' to "g", '\u095B' to "z", '\u095E' to "f",
+        '\u095C' to "r", '\u095D' to "r"
         // NOTE: 'क्ष'/'त्र'/'ज्ञ' yahan nahi — ye 3-akshar ke jod hain, Char nahi.
         // Virama logic se khud hi sahi bante hain: क्ष→"ksh", त्र→"tr", ज्ञ→"jn".
     )
