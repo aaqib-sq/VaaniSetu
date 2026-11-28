@@ -15,11 +15,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
+import com.aaqib.vaanisetu.parser.HindiDictionary
 import com.aaqib.vaanisetu.parser.PhoneticNormalizer
 import com.aaqib.vaanisetu.parser.ScrollDirection
 import com.aaqib.vaanisetu.parser.VoiceCommand
@@ -38,7 +40,12 @@ import com.aaqib.vaanisetu.voice.HindiSpeechEngine
  *   liye "सुना: '...' → स्टेप 1/2..." ya error ki wajah dikhti hai.
  * - Rock-solid TypeText: focus + click → ACTION_SET_TEXT → Clipboard + paste
  *   fallback; submitAfterType ho to SDK 30+ par IME Enter se search submit.
- * - ClickByText: Hindi-English synonyms + phonetic fallback (cross-script).
+ * - ClickByText: HindiDictionary ke 55+ button synonyms + phonetic fallback
+ *   (cross-script). Ek hi naam ke kai button milen to sabse saaf/shirsh
+ *   match chuno; barabar hon to number dikhakar chunne ka sujhav do.
+ * - Camera/Media: "फोटो खींचो" → shutter button; play/pause na mile to
+ *   system media key-event fallback.
+ * - Unknown command par ek chhota sahi Hindi example sujhao.
  * - Multi-step chain: App ke baad ~800ms, click ke baad ~900ms.
  * - Floating mic bubble: tap par hi sunta hai, command milte hi band (battery bachao).
  * - Macro: pehle MacroStore mein trigger dhoondhta hai, phir parser chalata hai.
@@ -221,13 +228,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** ClickByText/TypeText Smart Wait se, baaki sync. */
     private fun executeOneAsync(cmd: VoiceCommand, done: (String) -> Unit) {
         when (cmd) {
-            is VoiceCommand.ClickByText -> smartWaitForNode(
-                finder = { findClickableTextNode(cmd.text) }
-            ) { node ->
-                done(
-                    if (node != null && clickNode(node)) "\"${cmd.text}\" दबा दिया ✓"
-                    else "\"${cmd.text}\" नहीं मिला"
-                )
+            is VoiceCommand.ClickByText -> smartWaitForTextMatch(cmd.text) { match ->
+                done(clickResultFor(cmd.text, match))
             }
             is VoiceCommand.TypeText -> smartWaitForNode(
                 finder = { findEditableNode() }
@@ -235,6 +237,69 @@ class VaaniAccessibilityService : AccessibilityService() {
                 done(typeInto(node, cmd))
             }
             else -> done(executeOneSync(cmd))
+        }
+    }
+
+    /** ClickByText ke liye Smart Wait — TextMatch (node + kul matches) ke saath. */
+    private fun smartWaitForTextMatch(text: String, done: (TextMatch) -> Unit) {
+        val start = SystemClock.uptimeMillis()
+        var last: TextMatch = TextMatch(null, 0)
+        fun poll() {
+            val match = try {
+                findClickableTextNode(text)
+            } catch (e: Exception) {
+                TextMatch(null, 0)
+            }
+            last = match
+            if (match.node != null) {
+                done(match)
+                return
+            }
+            if (SystemClock.uptimeMillis() - start >= 4500) {
+                done(last)
+                return
+            }
+            mainHandler.postDelayed({ poll() }, 250)
+        }
+        poll()
+    }
+
+    /**
+     * ClickByText ka aakhri faisla — click, ambiguous-sujhav, media key,
+     * ya "nahi mila". Async aur sync dono raste yahi use karte hain.
+     */
+    private fun clickResultFor(text: String, match: TextMatch): String {
+        val node = match.node
+        if (node != null && clickNode(node)) return "\"$text\" दबा दिया ✓"
+        if (node == null && match.count > 1) {
+            showNumbersInternal()
+            return "\"$text\" के ${match.count} बटन मिले — नंबर दिखा दिए, नंबर बोलकर चुनें"
+        }
+        tryMediaKey(text)?.let { return it }
+        return "\"$text\" नहीं मिला"
+    }
+
+    /**
+     * Media key fallback — play/pause button screen par na mile to system
+     * media session ko key-event bhejo.
+     */
+    private fun tryMediaKey(text: String): String? {
+        val canonical = HindiDictionary.buttonCanonical(text) ?: return null
+        val keyCode = when (canonical) {
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            else -> return null
+        }
+        val handled = try {
+            dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode)) ||
+                dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        } catch (e: Exception) {
+            false
+        }
+        return if (handled) {
+            if (canonical == "play") "मीडिया चला दिया ✓" else "मीडिया रोक दिया ✓"
+        } else {
+            null
         }
     }
 
@@ -265,11 +330,12 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun executeOneSync(cmd: VoiceCommand): String = when (cmd) {
         is VoiceCommand.OpenApp -> if (openApp(cmd.appName)) "खुल गया ✓" else "ऐप नहीं मिला: ${cmd.appName}"
-        is VoiceCommand.ClickNumber -> if (clickNumber(cmd.number)) "नंबर ${cmd.number} दबा दिया ✓" else "नंबर ${cmd.number} नहीं मिला"
-        is VoiceCommand.ClickByText -> {
-            val node = findClickableTextNode(cmd.text)
-            if (node != null && clickNode(node)) "\"${cmd.text}\" दबा दिया ✓" else "\"${cmd.text}\" नहीं मिला"
+        is VoiceCommand.ClickNumber -> if (clickNumber(cmd)) {
+            if (cmd.isLast) "आखिरी नंबर दबा दिया ✓" else "नंबर ${cmd.number} दबा दिया ✓"
+        } else {
+            if (cmd.isLast) "आखिरी नंबर नहीं मिला" else "नंबर ${cmd.number} नहीं मिला"
         }
+        is VoiceCommand.ClickByText -> clickResultFor(cmd.text, findClickableTextNode(cmd.text))
         is VoiceCommand.TypeText -> typeInto(findEditableNode(), cmd)
         is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
         VoiceCommand.ShowNumbers -> if (showNumbersInternal()) "नंबर दिख रहे हैं ✓" else "स्क्रीन पर क्लिक करने लायक कुछ नहीं मिला"
@@ -291,25 +357,18 @@ class VaaniAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_HOME)
             "ऐप से बाहर आ गए ✓ (Home)"
         }
-        is VoiceCommand.Unknown -> "समझ नहीं आया"
+        is VoiceCommand.Unknown -> {
+            val alias = HindiDictionary.matchedAppAlias(cmd.raw)
+            if (alias != null) "समझ नहीं आया — कोशिश करें: '$alias खोलो'"
+            else "समझ नहीं आया — कोशिश करें: 'यूट्यूब खोलो'"
+        }
     }
 
-    // ---- OpenApp (exact + phonetic fallback) ----
-
-    private val hindiAppNames = mapOf(
-        "यूट्यूब" to "youtube", "व्हाट्सएप" to "whatsapp", "वॉट्सऐप" to "whatsapp",
-        "गूगल" to "google", "क्रोम" to "chrome", "सेटिंग्स" to "settings",
-        "कैमरा" to "camera", "गैलरी" to "gallery", "मैसेज" to "messages",
-        "फोन" to "phone", "मैप्स" to "maps", "जीमेल" to "gmail",
-        "प्ले स्टोर" to "play store", "इंस्टाग्राम" to "instagram",
-        "फेसबुक" to "facebook", "टेलीग्राम" to "telegram", "म्यूजिक" to "music"
-    )
+    // ---- OpenApp (dictionary + exact + phonetic fallback) ----
 
     private fun openApp(rawName: String): Boolean {
         val spoken = rawName.trim().lowercase()
-        val query = hindiAppNames[spoken]
-            ?: hindiAppNames.entries.firstOrNull { spoken.contains(it.key) }?.value
-            ?: spoken
+        val query = HindiDictionary.resolveAppName(spoken) ?: spoken
         val compactQuery = query.replace(" ", "")
 
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -421,58 +480,73 @@ class VaaniAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun clickNumber(number: Int): Boolean {
+    private fun clickNumber(cmd: VoiceCommand.ClickNumber): Boolean {
         if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
             if (!showNumbersInternal()) return false
         }
-        val node = numberedNodes.getOrNull(number - 1) ?: return false
+        val node = if (cmd.isLast) {
+            numberedNodes.lastOrNull()
+        } else {
+            numberedNodes.getOrNull(cmd.number - 1)
+        } ?: return false
         val clicked = clickNode(node)
         hideNumbers()
         return clicked
     }
 
-    // ---- Click by text (synonyms + phonetic fallback) ----
+    // ---- Click by text (dictionary + scoring + disambiguation) ----
 
-    private val textSynonyms = mapOf(
-        "सर्च" to listOf("search"), "search" to listOf("सर्च"),
-        "भेजो" to listOf("send"), "send" to listOf("भेजो"),
-        "सेटिंग्स" to listOf("settings"), "settings" to listOf("सेटिंग्स"),
-        "वापस" to listOf("back"), "back" to listOf("वापस"),
-        "होम" to listOf("home"), "home" to listOf("होम"),
-        "प्ले" to listOf("play"), "play" to listOf("प्ले"),
-        "पॉज़" to listOf("pause"), "pause" to listOf("पॉज़"),
-        "सेव" to listOf("save"), "save" to listOf("सेव"),
-        "डिलीट" to listOf("delete"), "delete" to listOf("डिलीट"),
-        "शेयर" to listOf("share"), "share" to listOf("शेयर"),
-        "कॉल" to listOf("call"), "call" to listOf("कॉल"),
-        "मैसेज" to listOf("message"), "message" to listOf("मैसेज"),
-        "प्रोफाइल" to listOf("profile"), "profile" to listOf("प्रोफाइल"),
-        "लॉगिन" to listOf("login", "sign in"), "login" to listOf("लॉगिन"),
-        "ओके" to listOf("ok"), "ok" to listOf("ओके"),
-        "रद्द" to listOf("cancel"), "cancel" to listOf("रद्द"),
-        "अगला" to listOf("next"), "next" to listOf("अगला"),
-        "पिछला" to listOf("previous"), "previous" to listOf("पिछला"),
-        "डाउनलोड" to listOf("download"), "download" to listOf("डाउनलोड"),
-        "एडिट" to listOf("edit"), "edit" to listOf("एडिट"),
-        "बंद" to listOf("close"), "close" to listOf("बंद")
+    /** Text search ka nateeja — best node + kul alag matches. */
+    private data class TextMatch(val node: AccessibilityNodeInfo?, val count: Int)
+
+    private data class ScoredNode(
+        val node: AccessibilityNodeInfo,
+        val score: Double,
+        val top: Int,
+        val left: Int
     )
 
     /**
-     * Text wala clickable node dhoondo — pehle exact + synonyms,
-     * phir phonetic fallback (cross-script, matra-tolerant).
-     * Password field kabhi target nahi banta.
+     * Word-boundary safety: "बंद" sirf poora shabd ho to hi mile —
+     * "बंदर" jaise label ke beech mein kabhi trigger na ho.
      */
-    private fun findClickableTextNode(rawText: String): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
+    private fun labelHasWord(label: String, word: String): Boolean {
+        return Regex("(?<![\\p{L}0-9])${Regex.escape(word)}(?![\\p{L}0-9])")
+            .containsMatchIn(label)
+    }
+
+    private fun nodeLabel(node: AccessibilityNodeInfo): String {
+        return ((node.text?.toString() ?: "") + " " +
+            (node.contentDescription?.toString() ?: "")).trim()
+    }
+
+    /**
+     * Text wala clickable node dhoondo — dictionary synonyms (55+ buttons),
+     * phir phonetic fallback (cross-script, matra-tolerant).
+     * Score: exact label 100, shuru mein 80, beech mein 60, phonetic 72–100.
+     * Kai button barabar score par hon to node null + count — caller number
+     * dikhakar chunne ka sujhav dega. Password field kabhi target nahi banta.
+     */
+    private fun findClickableTextNode(rawText: String): TextMatch {
+        val root = rootInActiveWindow ?: return TextMatch(null, 0)
         val query = rawText.trim().lowercase()
-        val candidates = LinkedHashSet<String>()
-        candidates.add(query)
-        textSynonyms[query]?.let { candidates.addAll(it) }
-        for ((key, values) in textSynonyms) {
-            if (values.any { it.equals(query, ignoreCase = true) }) candidates.add(key)
+        val candidates = HindiDictionary.buttonCandidates(query)
+
+        val scored = LinkedHashMap<String, ScoredNode>()
+        fun consider(node: AccessibilityNodeInfo, score: Double) {
+            if (node.isPassword) return
+            val clickable = clickableAncestor(node) ?: return
+            val bounds = Rect()
+            clickable.getBoundsInScreen(bounds)
+            // Dedupe clickable target se — ek hi button kai baar na gine.
+            val key = bounds.toString()
+            val existing = scored[key]
+            if (existing == null || score > existing.score) {
+                scored[key] = ScoredNode(clickable, score, bounds.top, bounds.left)
+            }
         }
 
-        // 1. Exact text search
+        // 1. Exact text search (system API) + word-boundary filter.
         for (candidate in candidates) {
             val matches = try {
                 root.findAccessibilityNodeInfosByText(candidate)
@@ -481,15 +555,19 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
             for (node in matches) {
                 if (node.isPassword) continue
-                val label = ((node.text?.toString() ?: "") + " " +
-                    (node.contentDescription?.toString() ?: "")).lowercase()
-                if (label.contains(candidate.lowercase())) {
-                    clickableAncestor(node)?.let { return it }
+                val label = nodeLabel(node).lowercase()
+                val score = when {
+                    label == candidate.lowercase() -> 100.0
+                    labelHasWord(label, candidate.lowercase()) &&
+                        label.startsWith(candidate.lowercase()) -> 80.0
+                    labelHasWord(label, candidate.lowercase()) -> 60.0
+                    else -> continue
                 }
+                consider(node, score)
             }
         }
 
-        // 2. Full-tree exact contains — ek baar tree ghumo, list banao.
+        // 2. Full-tree word-boundary pass — ek baar tree ghumo, list banao.
         val stack = ArrayDeque<AccessibilityNodeInfo>()
         stack.add(root)
         val allNodes = ArrayList<AccessibilityNodeInfo>()
@@ -501,35 +579,47 @@ class VaaniAccessibilityService : AccessibilityService() {
             if (!node.isPassword) allNodes.add(node)
         }
         for (node in allNodes) {
-            val label = ((node.text?.toString() ?: "") + " " +
-                (node.contentDescription?.toString() ?: "")).lowercase()
-            if (candidates.any { label.contains(it.lowercase()) }) {
-                clickableAncestor(node)?.let { return it }
+            val label = nodeLabel(node).lowercase()
+            if (label.isEmpty()) continue
+            for (candidate in candidates) {
+                val candidateLower = candidate.lowercase()
+                val score = when {
+                    label == candidateLower -> 100.0
+                    labelHasWord(label, candidateLower) &&
+                        label.startsWith(candidateLower) -> 80.0
+                    labelHasWord(label, candidateLower) -> 60.0
+                    else -> continue
+                }
+                consider(node, score)
             }
         }
 
         // 3. Phonetic fallback — node ke har shabd aur poore label se compare.
-        var bestNode: AccessibilityNodeInfo? = null
-        var bestScore = 0.72
         for (node in allNodes) {
-            val label = ((node.text?.toString() ?: "") + " " +
-                (node.contentDescription?.toString() ?: "")).trim()
+            val label = nodeLabel(node)
             if (label.isEmpty()) continue
             val words = label.split(Regex("\\s+"))
             for (word in words + label) {
                 for (candidate in candidates) {
-                    val score = PhoneticNormalizer.similarity(word, candidate)
-                    if (score >= bestScore) {
-                        val clickable = clickableAncestor(node)
-                        if (clickable != null) {
-                            bestScore = score
-                            bestNode = clickable
-                        }
+                    val score = PhoneticNormalizer.similarity(word, candidate) * 100.0
+                    if (score >= 72.0) {
+                        consider(node, score)
                     }
                 }
             }
         }
-        return bestNode
+
+        if (scored.isEmpty()) return TextMatch(null, 0)
+        val sorted = scored.values.sortedWith(
+            compareByDescending<ScoredNode> { it.score }
+                .thenBy { it.top }
+                .thenBy { it.left }
+        )
+        // Do button barabar score par hon to andaze se mat chuno — sujhav do.
+        if (sorted.size >= 2 && sorted[0].score == sorted[1].score) {
+            return TextMatch(null, sorted.size)
+        }
+        return TextMatch(sorted[0].node, sorted.size)
     }
 
     // ---- Rock-solid TypeText ----

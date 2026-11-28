@@ -3,12 +3,16 @@ package com.aaqib.vaanisetu.parser
 /**
  * Hindi (Devanagari) + Roman Hinglish voice command parser — root-word wala.
  *
- * - "और / फिर / उसके बाद / aur / fir / phir / खोलकर" se multi-step chain todta hai.
+ * - "और / फिर / उसके बाद / aur / fir / phir / -कर" se multi-step chain todta hai.
  * - Root aur uske roop: "खोल/खोलो/खोलें/खोलिए/खोल दो", "दबा/दबाओ/क्लिक/टैप",
  *   "लिख/लिखो/टाइप" — exact ya phonetic ~72%+ par match.
- * - Number 1-15: Hindi shabd (एक..पंद्रह), English shabd (one..fifteen),
- *   aur ank (1..15, १..१५) — teeno samajhta hai.
+ * - Number 1-35 + Ordinals: ank, Hindi/English shabd, "पहला", "आखिरी" (last).
  * - "सर्च करो X" / "X लिखकर सर्च करो" → TypeText(text, submitAfterType = true).
+ * - Filler cleaner: "ज़रा यूट्यूब खोल दो भाई" → "यूट्यूब खोल दो".
+ * - Safety: "बंद"/"कर"/"खोल" sirf poore shabd par trigger hon ("बंदर",
+ *   "नमस्कार" mein nahi); "कॉल" vs "खोल" kabhi mix nahi hote (guard
+ *   PhoneticNormalizer mein hai).
+ * - Camera: "फोटो खींचो / सेल्फी लो / कैप्चर करो" → ClickByText("take photo").
  * - Koi third-party library nahi, sirf Kotlin stdlib + regex.
  */
 object HindiCommandParser {
@@ -16,20 +20,6 @@ object HindiCommandParser {
     private val devanagariDigits = mapOf(
         '०' to '0', '१' to '1', '२' to '2', '३' to '3', '४' to '4',
         '५' to '5', '६' to '6', '७' to '7', '८' to '8', '९' to '9'
-    )
-
-    private val hindiNumberWords = mapOf(
-        "एक" to 1, "दो" to 2, "तीन" to 3, "चार" to 4, "पांच" to 5,
-        "पाँच" to 5, "छह" to 6, "छः" to 6, "सात" to 7, "आठ" to 8,
-        "नौ" to 9, "दस" to 10, "ग्यारह" to 11, "बारह" to 12,
-        "तेरह" to 13, "चौदह" to 14, "पंद्रह" to 15
-    )
-
-    private val englishNumberWords = mapOf(
-        "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
-        "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10,
-        "eleven" to 11, "twelve" to 12, "thirteen" to 13,
-        "fourteen" to 14, "fifteen" to 15
     )
 
     /** Root-word sets — roop alag ho to bhi root se pehchan. */
@@ -55,13 +45,23 @@ object HindiCommandParser {
         "साफ", "क्लियर", "hide", "clear", "remove", "off"
     )
 
-    /** Akele bole jaane par bhi app samjha jaane wala naam. */
-    private val knownAppWords = setOf(
-        "यूट्यूब", "youtube", "व्हाट्सएप", "whatsapp", "गूगल", "google",
-        "क्रोम", "chrome", "सेटिंग्स", "settings", "कैमरा", "camera",
-        "गैलरी", "gallery", "मैसेज", "messages", "फोन", "phone",
-        "मैप्स", "maps", "जीमेल", "gmail", "प्ले स्टोर", "play store",
-        "इंस्टाग्राम", "instagram", "फेसबुक", "facebook", "टेलीग्राम", "telegram"
+    /** Camera shutter phrases — screen par shutter button dabao. */
+    private val photoPhrases = setOf(
+        "फोटो खींचो", "फोटो लो", "सेल्फी लो", "कैप्चर करो",
+        "photo khicho", "photo lo", "selfie lo", "capture karo",
+        "क्लिक करो", "click karo", "फोटो क्लिक करो", "photo click karo"
+    )
+
+    /** Media play phrases. */
+    private val mediaPlayPhrases = setOf(
+        "वीडियो चलाओ", "video chalao", "मीडिया प्ले", "media play",
+        "वीडियो प्ले", "video play"
+    )
+
+    /** Media pause phrases. */
+    private val mediaPausePhrases = setOf(
+        "वीडियो रोको", "video roko", "मीडिया पॉज़", "media pause",
+        "वीडियो पॉज़", "video pause", "मीडिया रोको", "media roko"
     )
 
     /** Chain todne wala pattern — shabd ke beech mein hi mile to hi tode. */
@@ -107,6 +107,15 @@ object HindiCommandParser {
         return roots.any { PhoneticNormalizer.similarity(t, it) >= 0.72 }
     }
 
+    /**
+     * Word-boundary safety: "बंद" sirf poora shabd ho to hi mile —
+     * "बंदर" ya "नमस्कार" ke beech mein kabhi trigger na ho.
+     */
+    private fun containsWord(text: String, word: String): Boolean {
+        return Regex("(?<![\\p{L}0-9])${Regex.escape(word)}(?![\\p{L}0-9])")
+            .containsMatchIn(text)
+    }
+
     /** "खोल दो" / "दबा दो" / "लिख दो" ko unke root roop mein lao. */
     private fun normalizeDoSuffix(text: String): String {
         var result = text
@@ -122,15 +131,17 @@ object HindiCommandParser {
     /** Ek step ko command mein badlo. */
     fun parseSingle(segment: String): VoiceCommand {
         var text = segment.trim().replace(Regex("\\s+"), " ")
+        text = HindiDictionary.cleanFillers(text)
+        if (text.isEmpty()) return VoiceCommand.Unknown(segment)
         text = normalizeDoSuffix(text)
         val lower = text.lowercase()
 
-        // 1. Number overlay dikhao / chhipao
+        // 1. Number overlay dikhao / chhipao (word-boundary safe)
         if (Regex("(?i)(show\\s+numbers?|numbers?\\s+show|(नंबर|number)\\s+(दिखा|dikha))").containsMatchIn(text)) {
             return VoiceCommand.ShowNumbers
         }
-        val hasNumberWord = lower.contains("नंबर") || lower.contains("number")
-        if (hasNumberWord && hideWords.any { lower.contains(it) }) {
+        val hasNumberWord = containsWord(lower, "नंबर") || containsWord(lower, "number")
+        if (hasNumberWord && hideWords.any { containsWord(lower, it) }) {
             return VoiceCommand.HideNumbers
         }
 
@@ -185,6 +196,19 @@ object HindiCommandParser {
             }
         }
 
+        // 4b. Camera shutter: "फोटो खींचो / सेल्फी लो / कैप्चर करो / क्लिक करो"
+        if (lower in photoPhrases) {
+            return VoiceCommand.ClickByText("take photo")
+        }
+
+        // 4c. Media play / pause: "वीडियो चलाओ / रोको", "मीडिया प्ले / पॉज़"
+        if (lower in mediaPlayPhrases) {
+            return VoiceCommand.ClickByText("play")
+        }
+        if (lower in mediaPausePhrases) {
+            return VoiceCommand.ClickByText("pause")
+        }
+
         val tokens = text.split(" ").filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return VoiceCommand.Unknown(text)
 
@@ -206,8 +230,12 @@ object HindiCommandParser {
 
         // 7. Click — kahin bhi click root mile
         if (tokens.any { matchesRoot(it, clickRoots) }) {
+            extractOrdinal(text)?.let { ordinal ->
+                if (ordinal == -1) return VoiceCommand.ClickNumber(0, isLast = true)
+                if (ordinal in 1..35) return VoiceCommand.ClickNumber(ordinal)
+            }
             extractNumber(text)?.let { number ->
-                if (number in 1..15) return VoiceCommand.ClickNumber(number)
+                if (number in 1..35) return VoiceCommand.ClickNumber(number)
             }
             val target = tokens
                 .filter { !matchesRoot(it, clickRoots) && it.lowercase() !in clickFillers }
@@ -216,15 +244,29 @@ object HindiCommandParser {
             if (target.isNotEmpty()) return VoiceCommand.ClickByText(target)
         }
 
-        // 8. Akele bola gaya mashhoor app naam
-        if (lower in knownAppWords) {
-            return VoiceCommand.OpenApp(text)
+        // 7b. Akele bola gaya app naam (dictionary — exact + phonetic)
+        HindiDictionary.resolveAppName(text, allowContains = false)?.let {
+            return VoiceCommand.OpenApp(it)
+        }
+
+        // 7c. Akele bola gaya button naam ("कॉल करो", "सर्च", "मैसेज भेजो")
+        val withoutFillers = tokens
+            .filter { it.lowercase() !in clickFillers }
+            .joinToString(" ")
+        HindiDictionary.buttonCanonical(withoutFillers)?.let {
+            return VoiceCommand.ClickByText(it)
+        }
+        // Ulte kram mein — action wala shabd (jaise "भेजो") pehle mile.
+        for (token in tokens.asReversed()) {
+            HindiDictionary.buttonCanonical(token)?.let {
+                return VoiceCommand.ClickByText(it)
+            }
         }
 
         return VoiceCommand.Unknown(text)
     }
 
-    /** Text mein se pehla number (1-15) nikalo — ank ya shabd, Hindi ya English. */
+    /** Text mein se pehla number (1-35) nikalo — ank ya shabd, Hindi ya English. */
     fun extractNumber(text: String): Int? {
         // Pehle Devanagari ank ko Latin mein badlo, phir digit dhoondo.
         val latinised = text.map { devanagariDigits[it] ?: it }.joinToString("")
@@ -233,13 +275,22 @@ object HindiCommandParser {
         }
         // Phir shabd dhoondo (shabd ke beech mein hi).
         val lower = text.lowercase()
-        for ((word, value) in hindiNumberWords) {
-            if (Regex("(?<![\\p{L}])${Regex.escape(word)}(?![\\p{L}])").containsMatchIn(lower)) {
+        for ((word, value) in HindiDictionary.hindiNumberWords + HindiDictionary.englishNumberWords) {
+            if (containsWord(lower, word)) {
                 return value
             }
         }
-        for ((word, value) in englishNumberWords) {
-            if (Regex("(?<![\\p{L}])$word(?![\\p{L}])", RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
+        return null
+    }
+
+    /**
+     * Text mein se pehla ordinal nikalo — "पहला"→1 ... "पैंतीसवां"→35,
+     * "आखिरी"/"last"→-1.
+     */
+    fun extractOrdinal(text: String): Int? {
+        val lower = text.lowercase()
+        for ((word, value) in HindiDictionary.hindiOrdinalWords + HindiDictionary.englishOrdinalWords) {
+            if (containsWord(lower, word)) {
                 return value
             }
         }

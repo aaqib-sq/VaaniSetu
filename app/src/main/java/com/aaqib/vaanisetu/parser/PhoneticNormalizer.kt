@@ -22,6 +22,23 @@ object PhoneticNormalizer {
 
     private const val SIMILARITY_THRESHOLD = 0.72
 
+    /**
+     * Call vs Open guard (Black Hat rule): "कॉल" aur "खोल" phonetic
+     * roop se ek jaise lagte hain ("kol" vs "kol"), par matlab bilkul
+     * alag hai — inhe phonetic match mein kabhi mix mat hone do.
+     */
+    private val guardedPairs: Set<Pair<String, String>> = setOf(
+        "कॉल" to "खोल", "कॉल" to "खोलो", "कॉल" to "खोलें", "कॉल" to "खोलिए",
+        "call" to "khol", "call" to "kholo", "call" to "खोल", "call" to "खोलो",
+        "कॉल" to "khol", "कॉल" to "kholo"
+    )
+
+    fun isGuardedPair(a: String, b: String): Boolean {
+        val x = a.trim().lowercase()
+        val y = b.trim().lowercase()
+        return guardedPairs.contains(x to y) || guardedPairs.contains(y to x)
+    }
+
     // ---- Devanagari maps ----
 
     private val consonants = mapOf(
@@ -203,6 +220,8 @@ object PhoneticNormalizer {
 
     /** 0.0..1.0 — 1.0 matlab ek jaise. Phonetic key par nikalti hai. */
     fun similarity(a: String, b: String): Double {
+        // Guarded pair (जैसे कॉल vs खोल) — similarity hamesha 0.
+        if (isGuardedPair(a, b)) return 0.0
         val keyA = phoneticKey(a)
         val keyB = phoneticKey(b)
         if (keyA == keyB) return 1.0

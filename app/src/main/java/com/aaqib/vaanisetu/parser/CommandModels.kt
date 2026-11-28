@@ -5,7 +5,8 @@ sealed class VoiceCommand {
 
     data class OpenApp(val appName: String) : VoiceCommand()
 
-    data class ClickNumber(val number: Int) : VoiceCommand()
+    /** ClickNumber — isLast = true ho to aakhri (last) number dabao. */
+    data class ClickNumber(val number: Int, val isLast: Boolean = false) : VoiceCommand()
 
     data class ClickByText(val text: String) : VoiceCommand()
 
@@ -38,7 +39,7 @@ sealed class VoiceCommand {
     /** Log aur UI mein dikhane ke liye Hindi mein bayaan. */
     fun describeHindi(): String = when (this) {
         is OpenApp -> "ऐप खोलो: $appName"
-        is ClickNumber -> "नंबर $number दबाओ"
+        is ClickNumber -> if (isLast) "आखिरी नंबर दबाओ" else "नंबर $number दबाओ"
         is ClickByText -> "\"$text\" दबाओ"
         is TypeText -> if (submitAfterType) "लिखकर सर्च करो: $text" else "लिखो: $text"
         is Scroll -> if (direction == ScrollDirection.DOWN) {
