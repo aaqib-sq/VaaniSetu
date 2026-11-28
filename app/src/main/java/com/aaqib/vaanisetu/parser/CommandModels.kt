@@ -29,6 +29,12 @@ sealed class VoiceCommand {
     /** StopListening — "सुनना बंद करो" / "माइक बंद करो" / "stop listening". */
     object StopListening : VoiceCommand()
 
+    /** System action — notification panel kholo (Notes app nahi). */
+    object OpenNotifications : VoiceCommand()
+
+    /** System action — recents (pichle apps) dikhao. */
+    object OpenRecents : VoiceCommand()
+
     /**
      * CloseCurrentApp — "बंद करो" / "ऐप बंद करो" / "बाहर आओ".
      * Android suraksha ke kaaran bina root third-party app force-kill
@@ -55,6 +61,8 @@ sealed class VoiceCommand {
         NavigateBack -> "वापस जाओ"
         GoHome -> "होम पर जाओ"
         StopListening -> "सुनना बंद करो"
+        OpenNotifications -> "नोटिफिकेशन पैनल खोलो"
+        OpenRecents -> "रीसेंट ऐप्स दिखाओ"
         CloseCurrentApp -> "ऐप बंद करो (होम पर जाओ)"
         is Unknown -> "समझ नहीं आया: $raw"
     }

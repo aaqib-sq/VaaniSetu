@@ -19,21 +19,23 @@ object HindiDictionary {
 
     // ---- Filler / Noise Cleaner ----
 
-    /** Akele shabd ke roop mein hatane wale filler (lowercase compare). */
+    /**
+     * Akele shabd ke roop mein hatane wale filler (lowercase compare).
+     * SAKHT LIST — "सुनो", "देखो", "ना", "तो", "अभी", "वाला", "मेरा",
+     * "मेरी", "मुझे", "सुनना", "बंद", "और", "फिर" yahan KABHI nahi aane
+     * chahiye, warna "सुनो बंद करो", "फोटो देखो", "मेरा मैक्रो" kat jayenge.
+     */
     private val fillerWords: Set<String> = setOf(
-        "ज़रा", "जरा", "प्लीज़", "प्लीज", "भाई", "यार",
-        "थोड़ा", "थोडा", "थोड़ा-सा", "थोडा-सा",
-        "अभी", "वाला", "कृपया",
+        "ज़रा", "जरा", "प्लीज़", "प्लीज", "कृपया", "भाई", "भैया",
+        "यार", "बॉस", "अरे", "चलो", "अच्छा", "जी", "थोड़ा", "थोडा",
         "please", "zara", "bhai", "bhaiya", "yaar", "arre",
-        "boss", "kindly", "thoda", "abhi", "wala",
-        "अरे", "सुनो", "देखो", "तो", "ना", "जी", "बस",
-        "ji", "suno", "dekho", "toh", "na", "chalo", "achha",
-        "चलो", "अच्छा"
+        "kindly", "thoda", "ji", "achha"
     )
 
-    /** Multi-word filler phrases — pehle ye hatate hain. */
+    /** Multi-word filler phrases — pehle ye hatate hain (sakht list). */
     private val fillerPhrases: List<String> = listOf(
-        "थोड़ा सा", "थोडा सा", "कृपया करके", "एक बार", "जरा सा"
+        "एक काम करो", "थोड़ा सा", "थोडा सा", "जरा सा", "ज़रा सा",
+        "कृपया करके", "एक सेकंड"
     )
 
     /** Command se bolchaal ke faltu shabd saaf karo. */

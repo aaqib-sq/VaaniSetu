@@ -635,6 +635,14 @@ class VaaniAccessibilityService : AccessibilityService() {
             stopListeningSession()
             "सुनना बंद कर दिया ✓"
         }
+        VoiceCommand.OpenNotifications -> {
+            performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            "नोटिफिकेशन पैनल खोला ✓"
+        }
+        VoiceCommand.OpenRecents -> {
+            performGlobalAction(GLOBAL_ACTION_RECENTS)
+            "रीसेंट ऐप्स दिखाए ✓"
+        }
         is VoiceCommand.Unknown -> {
             val alias = HindiDictionary.matchedAppAlias(cmd.raw)
             if (alias != null) "समझ नहीं आया — कोशिश करें: '$alias खोलो'"

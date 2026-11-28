@@ -64,30 +64,40 @@ object HindiCommandParser {
         "वीडियो पॉज़", "video pause", "मीडिया रोको", "media roko"
     )
 
-    /** Chain todne wala pattern — shabd ke beech mein hi mile to hi tode. */
+    /**
+     * Chain todne wala pattern — shabd ke beech mein hi mile to hi tode.
+     * Bade vakyansh PEHLE (warna "और फिर" se "और" pehle toot jata).
+     * Akele "के" par KABHI mat todna — "अम्मी के नंबर" toot jayega.
+     */
     private val chainSeparator = Regex(
-        "(?<![\\p{L}0-9])(?:उसके\\s+बाद|और|फिर|aur|phir|fir|खोल\\s*कर|khol\\s*kar|दबा\\s*कर|daba\\s*kar|जा\\s*कर|ja\\s*kar|लिख\\s*कर|likh\\s*kar)(?![\\p{L}0-9])",
+        "(?<![\\p{L}0-9])(?:और\\s+फिर|aur\\s+phir|aur\\s+fir|उसके\\s+बाद|uske\\s+baad|और|फिर|aur|phir|fir|खोल\\s*कर|खोल\\s+के|khol\\s*kar|khol\\s+ke|दबा\\s*कर|दबा\\s+के|daba\\s*kar|daba\\s+ke|जा\\s*कर|जा\\s+के|ja\\s*kar|ja\\s+ke|लिख\\s*कर|लिख\\s+के|likh\\s*kar|likh\\s+ke)(?![\\p{L}0-9])",
         RegexOption.IGNORE_CASE
     )
 
     /** Poori boli hui line ko step-by-step commands mein todo. */
     fun parseChain(raw: String): List<VoiceCommand> {
-        val cleaned = raw.trim().replace(Regex("\\s+"), " ")
+        var cleaned = raw.trim().replace(Regex("\\s+"), " ")
         if (cleaned.isEmpty()) return emptyList()
+        // "खो लो" (do alag shabd, word-boundary) → "खोलो".
+        cleaned = cleaned.replace(
+            Regex("(?i)(?<![\\p{L}0-9])खो\\s+लो(?![\\p{L}0-9])"), "खोलो"
+        )
         return splitChain(cleaned).map { parseSingle(it) }
     }
 
     /**
-     * Chain ko segments mein todo — lekin "लिखकर सर्च करो" par split
-     * mat karo: wahan TypeText(text, submitAfterType = true) banta hai,
-     * do alag step nahi.
+     * Chain ko segments mein todo — lekin "लिखकर / लिख के सर्च करो" par
+     * split mat karo: wahan TypeText(text, submitAfterType = true) banta
+     * hai, do alag step nahi.
      */
     private fun splitChain(text: String): List<String> {
         val segments = ArrayList<String>()
         var start = 0
         for (match in chainSeparator.findAll(text)) {
             val sep = match.value.replace(Regex("\\s+"), "").lowercase()
-            if (sep == "लिखकर" || sep == "likhkar") {
+            if (sep == "लिखकर" || sep == "likhkar" ||
+                sep == "लिखके" || sep == "likhke"
+            ) {
                 val after = text.substring(match.range.last + 1).trimStart()
                 if (after.startsWith("सर्च") || after.lowercase().startsWith("search")) {
                     continue
@@ -176,20 +186,41 @@ object HindiCommandParser {
             return VoiceCommand.CloseCurrentApp
         }
 
-        // 3. Scroll up / down
-        if (Regex("(?i)(नीचे|neeche|scroll\\s+down)").containsMatchIn(text) &&
-            Regex("(?i)(जाओ|jao|स्क्रॉल|scroll)").containsMatchIn(text)
+        // 2c. System commands — OpenApp SE PEHLE (warna "नोटिफिकेशन"
+        // galti se Notes app khol deta).
+        if (lower in setOf(
+                "नोटिफिकेशन खोलो", "नोटिफिकेशन दिखाओ", "नोटिफिकेशन पैनल",
+                "show notifications", "open notifications"
+            )
+        ) {
+            return VoiceCommand.OpenNotifications
+        }
+        if (lower in setOf(
+                "रीसेंट ऐप्स", "पिछले ऐप्स", "रीसेंट दिखाओ",
+                "recent apps", "show recents"
+            )
+        ) {
+            return VoiceCommand.OpenRecents
+        }
+
+        // 3. Scroll up / down — bolchaal ke roop (sakht set).
+        if (lower in setOf(
+                "नीचे जाओ", "नीचे स्क्रॉल", "नीचे खिसकाओ", "थोड़ा नीचे",
+                "स्क्रॉल डाउन", "scroll down", "neeche jao", "neeche khiskao"
+            )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.DOWN)
         }
-        if (Regex("(?i)(ऊपर|upar|scroll\\s+up)").containsMatchIn(text) &&
-            Regex("(?i)(जाओ|jao|स्क्रॉल|scroll)").containsMatchIn(text)
+        if (lower in setOf(
+                "ऊपर जाओ", "ऊपर स्क्रॉल", "ऊपर खिसकाओ", "थोड़ा ऊपर",
+                "स्क्रॉल अप", "scroll up", "upar jao", "upar khiskao"
+            )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.UP)
         }
 
-        // 4. Search-submit: "X लिखकर सर्च करो" / "सर्च करो X"
-        Regex("(?i)^(.+?)\\s+(लिखकर|likhkar|टाइप\\s+करके|type\\s+karke)\\s+(सर्च|search)(\\s+(करो|karo))?$")
+        // 4. Search-submit: "X लिखकर / लिख के सर्च करो" / "सर्च करो X"
+        Regex("(?i)^(.+?)\\s+(लिखकर|likhkar|लिख\\s+के|likh\\s+ke|टाइप\\s+करके|type\\s+karke)\\s+(सर्च|search)(\\s+(करो|karo))?$")
             .find(text)?.let {
                 val query = it.groupValues[1].trim()
                 if (query.isNotEmpty()) {
