@@ -24,8 +24,18 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Decode debug keystore
+        run: echo "$VAANISETU_KEYSTORE_BASE64" | base64 -d > app/vaanisetu-debug.keystore
+        env:
+          VAANISETU_KEYSTORE_BASE64: ${{ secrets.VAANISETU_KEYSTORE_BASE64 }}
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
+        env:
+          VAANISETU_KEYSTORE_PATH: app/vaanisetu-debug.keystore
+          VAANISETU_KEYSTORE_PASSWORD: ${{ secrets.VAANISETU_KEYSTORE_PASSWORD }}
+          VAANISETU_KEY_ALIAS: ${{ secrets.VAANISETU_KEY_ALIAS }}
+          VAANISETU_KEY_PASSWORD: ${{ secrets.VAANISETU_KEY_PASSWORD }}
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
