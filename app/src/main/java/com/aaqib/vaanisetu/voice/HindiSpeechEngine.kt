@@ -2,6 +2,7 @@ package com.aaqib.vaanisetu.voice
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -18,11 +19,15 @@ class HindiSpeechEngine(
 
     private var recognizer: SpeechRecognizer? = null
     private var isListening = false
+    private var usingOnDevice = false
 
     fun isCurrentlyListening(): Boolean = isListening
 
     fun startListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+        val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+        if (!canUseOnDevice && !SpeechRecognizer.isRecognitionAvailable(context)) {
             onErrorText("फोन में Speech Recognition उपलब्ध नहीं है।")
             return
         }
@@ -32,7 +37,7 @@ class HindiSpeechEngine(
             return
         }
 
-        ensureRecognizer()
+        ensureRecognizer(canUseOnDevice)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -40,15 +45,22 @@ class HindiSpeechEngine(
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            if (!usingOnDevice) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
         }
 
         isListening = true
         onListeningChanged(true)
-        onStatusText("स्थिति: सुन रहा है... हिंदी में बोलें")
+        onStatusText(
+            if (usingOnDevice) {
+                "स्थिति: On-Device इंजन सुन रहा है... बोलें"
+            } else {
+                "स्थिति: सिस्टम इंजन सुन रहा है... बोलें"
+            }
+        )
         recognizer?.startListening(intent)
     }
 
@@ -67,9 +79,14 @@ class HindiSpeechEngine(
         recognizer = null
     }
 
-    private fun ensureRecognizer() {
+    private fun ensureRecognizer(preferOnDevice: Boolean) {
         if (recognizer != null) return
-        recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+        usingOnDevice = preferOnDevice
+        recognizer = if (preferOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }.apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     onStatusText("स्थिति: माइक तैयार है, बोलिए...")
@@ -93,7 +110,7 @@ class HindiSpeechEngine(
                     isListening = false
                     onListeningChanged(false)
                     val message = mapErrorToHindi(error)
-                    onStatusText("स्थिति: त्रुटि")
+                    onStatusText("स्थिति: त्रुटि (कोड $error)")
                     onErrorText(message)
                 }
 
@@ -132,13 +149,13 @@ class HindiSpeechEngine(
             SpeechRecognizer.ERROR_CLIENT -> "क्लाइंट स्तर पर त्रुटि हुई।"
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "माइक (RECORD_AUDIO) की अनुमति आवश्यक है।"
             SpeechRecognizer.ERROR_NETWORK,
-            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ऑफलाइन पैक नहीं मिला या नेटवर्क त्रुटि हुई। कृपया ऑफलाइन हिंदी पैक जांचें।"
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ऑफलाइन पैक नहीं मिला या नेटवर्क त्रुटि हुई।"
             SpeechRecognizer.ERROR_NO_MATCH -> "कोई आवाज़ समझ नहीं आई, थोड़ा साफ और पास से बोलें।"
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "स्पीच इंजन व्यस्त है, एक सेकंड बाद प्रयास करें।"
             SpeechRecognizer.ERROR_SERVER -> "स्पीच सर्विस से त्रुटि मिली।"
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "कोई आवाज़ सुनाई नहीं दी।"
-            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "इस डिवाइस में हिंदी (hi-IN) समर्थित नहीं है।"
-            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "ऑफलाइन हिंदी पैक डाउनलोड नहीं है। ऊपर सेटिंग्स से डाउनलोड करें।"
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "इस डिवाइस के On-Device इंजन में हिंदी (hi-IN) समर्थित नहीं है।"
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "ऑन-डिवाइस हिंदी पैक डाउनलोड नहीं है। ऊपर 'डाउनलोड / जांचें' बटन दबाएं।"
             else -> "अज्ञात त्रुटि (कोड: $error)"
         }
     }

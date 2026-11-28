@@ -1,109 +1,136 @@
 package com.aaqib.vaanisetu.voice
 
-import android.app.Activity
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import java.util.concurrent.Executors
 
 data class OfflinePackStatus(
-    val isRecognitionAvailable: Boolean,
-    val isOnDeviceApiAvailable: Boolean,
-    val isHindiListed: Boolean,
-    val supportedLanguagesCount: Int,
+    val isOnDeviceAvailable: Boolean,
+    val isHindiInstalled: Boolean,
+    val isHindiSupported: Boolean,
+    val isHindiPending: Boolean,
     val summaryHindi: String
 )
 
 object OfflinePackChecker {
 
+    private fun buildHindiIntent(): Intent {
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+        }
+    }
+
     fun check(context: Context, onResult: (OfflinePackStatus) -> Unit) {
-        val recognitionAvailable = SpeechRecognizer.isRecognitionAvailable(context)
         val onDeviceAvailable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         } else {
             false
         }
 
-        if (!recognitionAvailable) {
-            onResult(
-                OfflinePackStatus(
-                    isRecognitionAvailable = false,
-                    isOnDeviceApiAvailable = onDeviceAvailable,
-                    isHindiListed = false,
-                    supportedLanguagesCount = 0,
-                    summaryHindi = "इस फोन में Speech Recognition सेवा उपलब्ध नहीं मिली।"
-                )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && onDeviceAvailable) {
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            recognizer.checkRecognitionSupport(
+                buildHindiIntent(),
+                Executors.newSingleThreadExecutor(),
+                object : RecognitionSupportCallback {
+                    override fun onSupportResult(recognitionSupport: RecognitionSupport) {
+                        val installed = recognitionSupport.installedOnDeviceLanguages
+                        val pending = recognitionSupport.pendingOnDeviceLanguages
+                        val supported = recognitionSupport.supportedOnDeviceLanguages
+
+                        val isInstalled = installed.any {
+                            it.equals("hi-IN", ignoreCase = true) || it.equals("hi", ignoreCase = true)
+                        }
+                        val isPending = pending.any {
+                            it.equals("hi-IN", ignoreCase = true) || it.equals("hi", ignoreCase = true)
+                        }
+                        val isSupported = supported.any {
+                            it.equals("hi-IN", ignoreCase = true) || it.equals("hi", ignoreCase = true)
+                        }
+
+                        val summary = buildString {
+                            append("ऑन-डिवाइस इंजन: सक्षम\n")
+                            append("हिंदी (hi-IN) स्थिति: ")
+                            when {
+                                isInstalled -> append("इंस्टॉल है (ऑफलाइन तैयार)")
+                                isPending -> append("डाउनलोड हो रहा है...")
+                                isSupported -> append("सपोर्टेड है, पर इंस्टॉल नहीं है (नीचे बटन से डाउनलोड करें)")
+                                else -> append("ऑन-डिवाइस लिस्ट में hi-IN नहीं मिला")
+                            }
+                            append("\nइंस्टॉल्ड भाषाएं: ${if (installed.isEmpty()) "कोई नहीं" else installed.joinToString(", ")}")
+                            append("\nसपोर्टेड भाषाएं: ${if (supported.isEmpty()) "कोई नहीं" else supported.take(8).joinToString(", ")}")
+                        }
+
+                        recognizer.destroy()
+                        onResult(
+                            OfflinePackStatus(
+                                isOnDeviceAvailable = true,
+                                isHindiInstalled = isInstalled,
+                                isHindiSupported = isSupported,
+                                isHindiPending = isPending,
+                                summaryHindi = summary
+                            )
+                        )
+                    }
+
+                    override fun onError(error: Int) {
+                        recognizer.destroy()
+                        onResult(
+                            OfflinePackStatus(
+                                isOnDeviceAvailable = true,
+                                isHindiInstalled = false,
+                                isHindiSupported = false,
+                                isHindiPending = false,
+                                summaryHindi = "ऑन-डिवाइस इंजन सक्षम है, लेकिन सपोर्ट जांच में कोड $error मिला।"
+                            )
+                        )
+                    }
+                }
             )
             return
         }
 
-        val detailsIntent = Intent(RecognizerIntent.ACTION_GET_LANGUAGE_DETAILS)
-        context.sendOrderedBroadcast(
-            detailsIntent,
-            null,
-            object : BroadcastReceiver() {
-                override fun onReceive(ctx: Context?, intent: Intent?) {
-                    val extras = getResultExtras(true)
-                    val languages = extras?.getStringArrayList(
-                        RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES
-                    ) ?: arrayListOf()
-
-                    val hasHindi = languages.any { lang ->
-                        lang.equals("hi-IN", ignoreCase = true) ||
-                            lang.equals("hi", ignoreCase = true)
-                    }
-
-                    val summary = buildString {
-                        append("स्पीच सर्विस: उपलब्ध\n")
-                        append(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                "ऑन-डिवाइस (Offline) API: ${if (onDeviceAvailable) "सक्षम" else "उपलब्ध नहीं"}\n"
-                            } else {
-                                "ऑन-डिवाइस API: Android 12 से पहले का वर्ज़न (Prefer Offline लागू)\n"
-                            }
-                        )
-                        if (languages.isEmpty()) {
-                            append("हिंदी पैक (hi-IN): सिस्टम लिस्ट नहीं मिली — नीचे सेटिंग्स से 'Hindi (India)' ऑफलाइन पैक जांच लें।")
-                        } else if (hasHindi) {
-                            append("हिंदी पैक (hi-IN): समर्थित (${languages.size} भाषाएं मिलीं)")
-                        } else {
-                            append("हिंदी पैक (hi-IN): लिस्ट में नहीं मिला — नीचे सेटिंग्स से डाउनलोड करें।")
-                        }
-                    }
-
-                    onResult(
-                        OfflinePackStatus(
-                            isRecognitionAvailable = true,
-                            isOnDeviceApiAvailable = onDeviceAvailable,
-                            isHindiListed = hasHindi,
-                            supportedLanguagesCount = languages.size,
-                            summaryHindi = summary
-                        )
-                    )
+        val recognitionAvailable = SpeechRecognizer.isRecognitionAvailable(context)
+        onResult(
+            OfflinePackStatus(
+                isOnDeviceAvailable = onDeviceAvailable,
+                isHindiInstalled = false,
+                isHindiSupported = recognitionAvailable,
+                isHindiPending = false,
+                summaryHindi = if (recognitionAvailable) {
+                    "स्टैंडर्ड स्पीच सर्विस उपलब्ध (Android 13 से पहले या On-Device API अनुपलब्ध)"
+                } else {
+                    "इस फोन में Speech Recognition सेवा उपलब्ध नहीं मिली।"
                 }
-            },
-            null,
-            Activity.RESULT_OK,
-            null,
-            null
+            )
         )
     }
 
-    fun openOfflineVoiceSettings(context: Context) {
-        val candidates = listOf(
-            Intent("com.google.android.voicesearch.INSTALL_OFFLINE_SPEECH_RECOGNITION_LANGUAGES"),
-            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS)
-        )
-        for (intent in candidates) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(intent)
-                return
-            }
+    fun triggerHindiDownloadOrOpenSettings(context: Context): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        ) {
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            recognizer.triggerModelDownload(buildHindiIntent())
+            return "ऑन-डिवाइस हिंदी मॉडल डाउनलोड शुरू किया गया है (इंटरनेट चालू रखें और कुछ सेकंड बाद जांचें)।"
         }
+
+        val fallback = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (fallback.resolveActivity(context.packageManager) != null) {
+            context.startActivity(fallback)
+        }
+        return "वॉइस सेटिंग्स खोली गई हैं।"
     }
 }

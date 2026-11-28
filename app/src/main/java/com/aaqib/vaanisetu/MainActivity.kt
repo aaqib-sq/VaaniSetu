@@ -14,7 +14,7 @@ import com.aaqib.vaanisetu.voice.OfflinePackChecker
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvPackStatus: TextView
-    private lateinit var btnOfflineSettings: Button
+    private lateinit var btnDownloadModel: Button
     private lateinit var btnListen: Button
     private lateinit var tvListeningState: TextView
     private lateinit var tvPartialResult: TextView
@@ -37,7 +37,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         tvPackStatus = findViewById(R.id.tvPackStatus)
-        btnOfflineSettings = findViewById(R.id.btnOfflineSettings)
+        btnDownloadModel = findViewById(R.id.btnDownloadModel)
         btnListen = findViewById(R.id.btnListen)
         tvListeningState = findViewById(R.id.tvListeningState)
         tvPartialResult = findViewById(R.id.tvPartialResult)
@@ -72,8 +72,10 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        btnOfflineSettings.setOnClickListener {
-            OfflinePackChecker.openOfflineVoiceSettings(this)
+        btnDownloadModel.setOnClickListener {
+            val msg = OfflinePackChecker.triggerHindiDownloadOrOpenSettings(this)
+            tvListeningState.text = msg
+            refreshPackStatus()
         }
 
         btnListen.setOnClickListener {
