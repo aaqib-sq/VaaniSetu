@@ -15,7 +15,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -43,8 +42,10 @@ import com.aaqib.vaanisetu.voice.HindiSpeechEngine
  * - ClickByText: HindiDictionary ke 55+ button synonyms + phonetic fallback
  *   (cross-script). Ek hi naam ke kai button milen to sabse saaf/shirsh
  *   match chuno; barabar hon to number dikhakar chunne ka sujhav do.
- * - Camera/Media: "फोटो खींचो" → shutter button; play/pause na mile to
- *   system media key-event fallback.
+ * - Camera/Media: "फोटो खींचो" → shutter button; "वीडियो चलाओ / रोको" →
+ *   screen par play/pause button click. (System media key-event ka
+ *   AccessibilityService mein koi public API nahi hai — isliye click hi
+ *   ekmatra rasta hai; key-event fallback hataya gaya.)
  * - Unknown command par ek chhota sahi Hindi example sujhao.
  * - Multi-step chain: App ke baad ~800ms, click ke baad ~900ms.
  * - Floating mic bubble: tap par hi sunta hai, command milte hi band (battery bachao).
@@ -265,8 +266,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * ClickByText ka aakhri faisla — click, ambiguous-sujhav, media key,
-     * ya "nahi mila". Async aur sync dono raste yahi use karte hain.
+     * ClickByText ka aakhri faisla — click, ambiguous-sujhav, ya "nahi mila".
+     * Async aur sync dono raste yahi use karte hain.
      */
     private fun clickResultFor(text: String, match: TextMatch): String {
         val node = match.node
@@ -275,32 +276,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             showNumbersInternal()
             return "\"$text\" के ${match.count} बटन मिले — नंबर दिखा दिए, नंबर बोलकर चुनें"
         }
-        tryMediaKey(text)?.let { return it }
         return "\"$text\" नहीं मिला"
-    }
-
-    /**
-     * Media key fallback — play/pause button screen par na mile to system
-     * media session ko key-event bhejo.
-     */
-    private fun tryMediaKey(text: String): String? {
-        val canonical = HindiDictionary.buttonCanonical(text) ?: return null
-        val keyCode = when (canonical) {
-            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
-            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
-            else -> return null
-        }
-        val handled = try {
-            dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode)) ||
-                dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        } catch (e: Exception) {
-            false
-        }
-        return if (handled) {
-            if (canonical == "play") "मीडिया चला दिया ✓" else "मीडिया रोक दिया ✓"
-        } else {
-            null
-        }
     }
 
     /** Har 250ms par dhoondo, max 4500ms; milte hi turant aage badho. */
