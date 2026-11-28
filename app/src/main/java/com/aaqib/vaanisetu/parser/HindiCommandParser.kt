@@ -153,6 +153,16 @@ object HindiCommandParser {
             return VoiceCommand.GoHome
         }
 
+        // 2a. Sunna band karo — continuous session turant band
+        // ("बंद करो" wale check se PEHLE, warna "माइक बंद करो" CloseApp ban jata)
+        if (lower in setOf(
+                "सुनना बंद करो", "माइक बंद करो", "स्टॉप लिसनिंग", "stop listening",
+                "सुनना बंद", "माइक बंद"
+            )
+        ) {
+            return VoiceCommand.StopListening
+        }
+
         // 2b. App band karo — Home par jao (force-kill nahi, safe tareeka)
         if (lower in setOf(
                 "बंद करो", "ऐप बंद करो", "एप बंद करो", "बाहर आओ",

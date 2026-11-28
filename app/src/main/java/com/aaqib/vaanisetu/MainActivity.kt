@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -27,7 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDownloadModel: Button
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnAccessibility: Button
-    private lateinit var btnBubbleToggle: Button
+    private lateinit var swContinuous: Switch
     private lateinit var btnListen: Button
     private lateinit var tvListeningState: TextView
     private lateinit var tvPartialResult: TextView
@@ -63,7 +64,7 @@ class MainActivity : AppCompatActivity() {
         btnDownloadModel = findViewById(R.id.btnDownloadModel)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         btnAccessibility = findViewById(R.id.btnAccessibility)
-        btnBubbleToggle = findViewById(R.id.btnBubbleToggle)
+        swContinuous = findViewById(R.id.swContinuous)
         btnListen = findViewById(R.id.btnListen)
         tvListeningState = findViewById(R.id.tvListeningState)
         tvPartialResult = findViewById(R.id.tvPartialResult)
@@ -114,8 +115,12 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
-        btnBubbleToggle.setOnClickListener {
-            toggleBubble()
+        swContinuous.setOnCheckedChangeListener { _, checked ->
+            VaaniAccessibilityService.setContinuousEnabled(this, checked)
+            appendStepLog(
+                if (checked) "लगातार सुनना चालू ✓ — हर कमांड के बाद सुनता रहेगा।"
+                else "लगातार सुनना बंद — एक कमांड के बाद माइक बंद हो जाएगा।"
+            )
         }
 
         btnAddMacro.setOnClickListener {
@@ -128,7 +133,7 @@ class MainActivity : AppCompatActivity() {
 
         refreshPackStatus()
         refreshAccessibilityStatus()
-        refreshBubbleToggle()
+        refreshContinuousSwitch()
         refreshMacroList()
         requestNotificationPermissionIfNeeded()
     }
@@ -151,7 +156,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshPackStatus()
         refreshAccessibilityStatus()
-        refreshBubbleToggle()
+        refreshContinuousSwitch()
         refreshMacroList()
     }
 
@@ -194,35 +199,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- Floating mic bubble toggle ----
+    // ---- Continuous listening switch ----
 
-    private fun refreshBubbleToggle() {
-        val enabled = VaaniAccessibilityService.isBubbleEnabled(this)
-        btnBubbleToggle.text = if (enabled) {
-            "फ्लोटिंग माइक: चालू ✓ (बंद करने के लिए दबाएं)"
-        } else {
-            "फ्लोटिंग माइक: बंद (चालू करने के लिए दबाएं)"
+    private fun refreshContinuousSwitch() {
+        val enabled = VaaniAccessibilityService.isContinuousEnabled(this)
+        if (swContinuous.isChecked != enabled) {
+            swContinuous.isChecked = enabled
         }
-    }
-
-    private fun toggleBubble() {
-        val hasMic = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        val accessibilityOn = VaaniAccessibilityService.isEnabled(this)
-        if (!hasMic || !accessibilityOn) {
-            appendStepLog("फ्लोटिंग माइक के लिए पहले माइक की अनुमति और Accessibility चालू करें।")
-            if (!hasMic) {
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
-            return
-        }
-        val newState = !VaaniAccessibilityService.isBubbleEnabled(this)
-        VaaniAccessibilityService.setBubbleEnabled(this, newState)
-        refreshBubbleToggle()
-        appendStepLog(
-            if (newState) "फ्लोटिंग माइक बबल चालू हो गया ✓" else "फ्लोटिंग माइक बबल बंद हो गया।"
-        )
     }
 
     // ---- Voice command (MainActivity mic ya bubble, dono yahin aate hain) ----

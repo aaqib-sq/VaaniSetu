@@ -63,12 +63,14 @@
             android:layout_marginTop="10dp"
             android:text="Accessibility चालू करें" />
 
-        <Button
-            android:id="@+id/btnBubbleToggle"
+        <Switch
+            android:id="@+id/swContinuous"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="फ्लोटिंग माइक: बंद (चालू करने के लिए दबाएं)" />
+            android:checked="true"
+            android:text="लगातार सुनना (Continuous)"
+            android:textSize="15sp" />
 
         <Button
             android:id="@+id/btnListen"

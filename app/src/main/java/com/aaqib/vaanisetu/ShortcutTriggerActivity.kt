@@ -12,7 +12,8 @@ class ShortcutTriggerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        VaaniAccessibilityService.startListeningFromExternal()
+        // Smart toggle — band ho to shuru karo, sun raha ho to turant band karo.
+        VaaniAccessibilityService.toggleListeningFromExternal()
         finish()
     }
 }

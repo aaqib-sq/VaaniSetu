@@ -26,6 +26,9 @@ sealed class VoiceCommand {
 
     object GoHome : VoiceCommand()
 
+    /** StopListening — "सुनना बंद करो" / "माइक बंद करो" / "stop listening". */
+    object StopListening : VoiceCommand()
+
     /**
      * CloseCurrentApp — "बंद करो" / "ऐप बंद करो" / "बाहर आओ".
      * Android suraksha ke kaaran bina root third-party app force-kill
@@ -51,6 +54,7 @@ sealed class VoiceCommand {
         HideNumbers -> "नंबर छिपाओ"
         NavigateBack -> "वापस जाओ"
         GoHome -> "होम पर जाओ"
+        StopListening -> "सुनना बंद करो"
         CloseCurrentApp -> "ऐप बंद करो (होम पर जाओ)"
         is Unknown -> "समझ नहीं आया: $raw"
     }

@@ -14,7 +14,8 @@ class HindiSpeechEngine(
     private val onStatusText: (String) -> Unit,
     private val onPartialText: (String) -> Unit,
     private val onFinalResults: (List<String>) -> Unit,
-    private val onErrorText: (String) -> Unit
+    private val onErrorText: (String) -> Unit,
+    private val onErrorCode: ((Int) -> Unit)? = null
 ) {
 
     private var recognizer: SpeechRecognizer? = null
@@ -111,6 +112,7 @@ class HindiSpeechEngine(
                     onListeningChanged(false)
                     val message = mapErrorToHindi(error)
                     onStatusText("स्थिति: त्रुटि (कोड $error)")
+                    onErrorCode?.invoke(error)
                     onErrorText(message)
                 }
 

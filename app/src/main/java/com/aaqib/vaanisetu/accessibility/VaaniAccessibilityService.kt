@@ -1,6 +1,7 @@
 package com.aaqib.vaanisetu.accessibility
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
@@ -11,6 +12,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -22,6 +24,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.service.quicksettings.TileService
+import android.speech.SpeechRecognizer
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -61,39 +65,36 @@ import com.aaqib.vaanisetu.voice.HindiSpeechEngine
  * - Notification + Quick Settings Tile: bubble ke bina kisi bhi app se
  *   mic chalao (ShortcutTriggerActivity se).
  * - Multi-step chain: App ke baad ~800ms, click ke baad ~900ms.
- * - Floating mic bubble: tap par hi sunta hai, command milte hi band (battery bachao).
+ * - Sunna: notification / Quick Settings tile / Accessibility Shortcut se
+ *   toggle hota hai. Continuous mode on ho to har command ke baad phir
+ *   sunta hai; "सुनना बंद करो" ya 3 baar sannata ya screen off par khud band.
  * - Macro: pehle MacroStore mein trigger dhoondhta hai, phir parser chalata hai.
  * - Battery: number overlay band ho to onAccessibilityEvent mein turant return.
- * - Lifecycle: onUnbind/onDestroy par engine, overlay aur bubble poori tarah cleanup.
+ * - Lifecycle: onUnbind/onDestroy par engine, overlay, receiver poori tarah cleanup.
+ * - Koi custom floating bubble nahi — number overlay (OverlayManager) hi bacha hai.
  */
 class VaaniAccessibilityService : AccessibilityService() {
 
     private lateinit var mainHandler: Handler
     private lateinit var overlayManager: OverlayManager
-    private var floatingMicManager: FloatingMicManager? = null
     private var speechEngine: HindiSpeechEngine? = null
     private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
 
-    /** Aakhri suna hua text — mini status pill mein dikhane ke liye. */
-    private var lastHeardText: String = ""
+    /** Continuous session chal rahi hai ya nahi (toggle se band hone tak). */
+    private var listeningSessionActive = false
 
-    /** Lock se pehle bubble dikh raha tha ya nahi — unlock par wapas lane ke liye. */
-    private var wasBubbleShowingBeforeLock = false
+    /** Lagatar kitni baar sannata (NO_MATCH / SPEECH_TIMEOUT) aaya — 3 par auto-stop. */
+    private var consecutiveNoMatchCount = 0
+
+    private var accessibilityButtonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
     private var screenReceiverRegistered = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         mainHandler = Handler(Looper.getMainLooper())
         overlayManager = OverlayManager(this)
-        floatingMicManager = FloatingMicManager(
-            service = this,
-            onMicTap = { startBubbleListening() },
-            onCloseNumbersTap = { hideNumbers() }
-        )
         instance = this
-        if (isBubbleEnabled(this)) {
-            floatingMicManager?.show()
-        }
+        registerAccessibilityButtonCallback()
         registerScreenReceiver()
         showReadyNotification()
     }
@@ -123,10 +124,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** Engine, overlay aur bubble — teeno ko poori tarah band karo. */
+    /** Engine, overlay, receiver — sab kuch poori tarah band karo. */
     private fun cleanup() {
+        unregisterAccessibilityButtonCallback()
         unregisterScreenReceiver()
         hideReadyNotification()
+        listeningSessionActive = false
         if (::mainHandler.isInitialized) {
             mainHandler.removeCallbacksAndMessages(null)
         }
@@ -143,33 +146,55 @@ class VaaniAccessibilityService : AccessibilityService() {
                 // Ignore karo.
             }
         }
-        try {
-            floatingMicManager?.hide()
-        } catch (e: Exception) {
-            // Ignore karo.
-        }
-        floatingMicManager = null
         numberedNodes = emptyList()
         if (instance == this) instance = null
     }
 
-    // ---- Lock screen / AOD: screen off par chhupao, unlock par wapas lao ----
+    // ---- Accessibility Shortcut button (system-native) ----
+
+    private fun registerAccessibilityButtonCallback() {
+        val callback = object : AccessibilityButtonController.AccessibilityButtonCallback {
+            override fun onClicked(controller: AccessibilityButtonController) {
+                toggleListening()
+            }
+
+            override fun onAvailabilityChanged(
+                controller: AccessibilityButtonController,
+                available: Boolean
+            ) {
+                // Shortcut available ho ya na ho — kuch nahi karna.
+            }
+        }
+        accessibilityButtonCallback = callback
+        try {
+            accessibilityButtonController.registerAccessibilityButtonCallback(callback)
+        } catch (e: Exception) {
+            // Bina button wale device par ignore karo.
+        }
+    }
+
+    private fun unregisterAccessibilityButtonCallback() {
+        accessibilityButtonCallback?.let {
+            try {
+                accessibilityButtonController.unregisterAccessibilityButtonCallback(it)
+            } catch (e: Exception) {
+                // Ignore karo.
+            }
+            accessibilityButtonCallback = null
+        }
+    }
+
+    // ---- Lock screen / AOD: screen off par overlay chhupao + sunna band karo ----
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    wasBubbleShowingBeforeLock = floatingMicManager?.isShowing() == true
                     hideNumbers()
-                    floatingMicManager?.hide()
+                    stopListeningSession()
                 }
                 Intent.ACTION_USER_PRESENT -> {
-                    if (wasBubbleShowingBeforeLock &&
-                        isBubbleEnabled(this@VaaniAccessibilityService)
-                    ) {
-                        floatingMicManager?.show()
-                    }
-                    wasBubbleShowingBeforeLock = false
+                    // Bubble hat gaya — unlock par kuch wapas nahi lana.
                 }
             }
         }
@@ -204,9 +229,13 @@ class VaaniAccessibilityService : AccessibilityService() {
         screenReceiverRegistered = false
     }
 
-    // ---- Notification shortcut: shaant ongoing notification ----
+    // ---- Smart Toggle Notification: live halat ke hisaab se text ----
 
     private fun showReadyNotification() {
+        updateReadyNotification(false)
+    }
+
+    private fun updateReadyNotification(listening: Boolean) {
         // Android 13+ par bina POST_NOTIFICATIONS ke notification nahi dikhegi.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -235,14 +264,31 @@ class VaaniAccessibilityService : AccessibilityService() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val (title, text) = if (listening) {
+            "वाणीसेतु सुन रहा है" to "रोकने के लिए टैप करें"
+        } else {
+            "वाणीसेतु तैयार है" to "शुरू करने के लिए टैप करें"
+        }
         val notification = builder
-            .setContentTitle("वाणीसेतु तैयार है")
-            .setContentText("बोलने के लिए टैप करें")
+            .setContentTitle(title)
+            .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
         manager.notify(NOTIFICATION_ID, notification)
+    }
+
+    /** Tile ki halat taaza karne ko kaho (QS panel khula ho to turant dikhe). */
+    private fun requestTileRefresh() {
+        try {
+            TileService.requestListeningState(
+                this,
+                ComponentName(this, VaaniQuickTileService::class.java)
+            )
+        } catch (e: Exception) {
+            // Tile add na hua ho to ignore karo.
+        }
     }
 
     private fun hideReadyNotification() {
@@ -254,8 +300,6 @@ class VaaniAccessibilityService : AccessibilityService() {
     // ---- Spoken text entry point (MainActivity + floating bubble, dono) ----
 
     private fun handleSpokenTextInternal(text: String, onStep: (String) -> Unit) {
-        lastHeardText = text
-        floatingMicManager?.showStatus("सुना: '$text'")
         val macro = MacroStore.findByTrigger(this, text)
         val commands = if (macro != null) {
             postStep(onStep, "मैक्रो चला: ${macro.triggerPhrase} ✓")
@@ -277,22 +321,46 @@ class VaaniAccessibilityService : AccessibilityService() {
         val engine = HindiSpeechEngine(
             context = this,
             onListeningChanged = { listening ->
-                floatingMicManager?.setListening(listening)
+                // Continuous session ke beech ka chhota gap (end-of-speech)
+                // UI ko mat hilao — sirf session start/stop par update karo.
+                if (listening) {
+                    updateReadyNotification(true)
+                    requestTileRefresh()
+                } else if (!listeningSessionActive) {
+                    updateReadyNotification(false)
+                    requestTileRefresh()
+                }
             },
             onStatusText = { },
             onPartialText = { },
             onFinalResults = { results ->
                 val text = results.firstOrNull().orEmpty()
                 if (text.isNotBlank()) {
+                    consecutiveNoMatchCount = 0
                     handleSpokenTextInternal(text, onStepLog ?: {})
                 }
+                scheduleContinuousRestart()
             },
             onErrorText = { errorMsg ->
                 if (::mainHandler.isInitialized) {
                     mainHandler.post {
                         onStepLog?.invoke("सुनने में त्रुटि: $errorMsg")
-                        floatingMicManager?.showStatus("सुनने में त्रुटि: $errorMsg")
                     }
+                }
+                scheduleContinuousRestart()
+            },
+            onErrorCode = { code ->
+                if (code == SpeechRecognizer.ERROR_NO_MATCH ||
+                    code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                ) {
+                    consecutiveNoMatchCount++
+                    if (consecutiveNoMatchCount >= 3) {
+                        stopListeningSession()
+                    }
+                } else {
+                    // Baaki error (network/server/busy) — baar-baar retry
+                    // karke battery mat khao, session band karo.
+                    stopListeningSession()
                 }
             }
         )
@@ -300,13 +368,45 @@ class VaaniAccessibilityService : AccessibilityService() {
         return engine
     }
 
-    private fun startBubbleListening() {
+    /** Sun raha ho to band karo, band ho to shuru karo (toggle). */
+    fun toggleListening() {
         val engine = ensureEngine()
-        if (engine.isCurrentlyListening()) {
-            engine.stopListening()
-            return
+        if (engine.isCurrentlyListening() || listeningSessionActive) {
+            stopListeningSession()
+        } else {
+            listeningSessionActive = true
+            consecutiveNoMatchCount = 0
+            engine.startListening()
         }
-        engine.startListening()
+    }
+
+    /** Continuous session poori tarah band karo — dobara restart mat karo. */
+    private fun stopListeningSession() {
+        listeningSessionActive = false
+        consecutiveNoMatchCount = 0
+        try {
+            speechEngine?.stopListening()
+        } catch (e: Exception) {
+            // Ignore karo.
+        }
+        updateReadyNotification(false)
+        requestTileRefresh()
+    }
+
+    /** Ek command ke baad, continuous mode on ho to thoda ruk kar phir suno. */
+    private fun scheduleContinuousRestart() {
+        if (!listeningSessionActive) return
+        if (!isContinuousEnabled(this)) return
+        if (consecutiveNoMatchCount >= 3) return
+        mainHandler.postDelayed({
+            if (!listeningSessionActive) return@postDelayed
+            if (!isContinuousEnabled(this)) return@postDelayed
+            try {
+                ensureEngine().startListening()
+            } catch (e: Exception) {
+                stopListeningSession()
+            }
+        }, 400)
     }
 
     // ---- Chain execution (smart delay + smart wait) ----
@@ -316,16 +416,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         fun runNext() {
             if (index >= commands.size) {
                 postStep(onStep, "सभी स्टेप पूरे ✓")
-                floatingMicManager?.showStatus("सुना: '$lastHeardText' → सभी स्टेप पूरे ✓")
                 return
             }
             val cmd = commands[index]
             index++
             executeOneAsync(cmd) { result ->
                 postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
-                floatingMicManager?.showStatus(
-                    "सुना: '$lastHeardText' → स्टेप $index/${commands.size}: $result"
-                )
                 val delay = when (cmd) {
                     is VoiceCommand.OpenApp -> 800L
                     is VoiceCommand.ClickNumber, is VoiceCommand.ClickByText -> 900L
@@ -449,6 +545,10 @@ class VaaniAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_HOME)
             "ऐप से बाहर आ गए ✓ (Home)"
         }
+        VoiceCommand.StopListening -> {
+            stopListeningSession()
+            "सुनना बंद कर दिया ✓"
+        }
         is VoiceCommand.Unknown -> {
             val alias = HindiDictionary.matchedAppAlias(cmd.raw)
             if (alias != null) "समझ नहीं आया — कोशिश करें: '$alias खोलो'"
@@ -555,21 +655,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (nodes.isEmpty()) return false
         numberedNodes = nodes
         overlayManager.showNumbers(nodes)
-        refreshCloseButton()
         return true
     }
 
     private fun hideNumbers() {
         if (::overlayManager.isInitialized) overlayManager.hideNumbers()
         numberedNodes = emptyList()
-        refreshCloseButton()
-    }
-
-    /** Bubble ke paas "✕" tabhi dikhao jab number overlay dikh raha ho. */
-    private fun refreshCloseButton() {
-        floatingMicManager?.setNumbersVisible(
-            ::overlayManager.isInitialized && overlayManager.isShowing()
-        )
     }
 
     private fun clickNumber(cmd: VoiceCommand.ClickNumber): Boolean {
@@ -815,18 +906,13 @@ class VaaniAccessibilityService : AccessibilityService() {
         private const val NOTIFICATION_ID = 1001
         private const val NOTIFICATION_CHANNEL_ID = "vaanisetu_ready"
 
-        /** Bahar se (notification / Quick Settings tile) mic chalao. */
-        fun startListeningFromExternal() {
-            instance?.startBubbleListening()
-        }
-
         /** MainActivity step log ke liye — onResume mein set, onPause mein null. */
         var onStepLog: ((String) -> Unit)? = null
 
         private const val SERVICE_ID =
             "com.aaqib.vaanisetu/.accessibility.VaaniAccessibilityService"
         private const val PREFS_NAME = "vaanisetu_prefs"
-        private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
+        private const val KEY_CONTINUOUS_ENABLED = "continuous_enabled"
 
         /** Service system mein enabled hai ya nahi (Settings wala sach). */
         fun isEnabled(context: Context): Boolean {
@@ -837,22 +923,29 @@ class VaaniAccessibilityService : AccessibilityService() {
             ).any { it.id == SERVICE_ID }
         }
 
-        /** Floating bubble on/off — choice save hoti hai, service restart par bhi. */
-        fun isBubbleEnabled(context: Context): Boolean {
-            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_BUBBLE_ENABLED, false)
+        /** Bahar se (notification / tile / shortcut) mic toggle karo. */
+        fun toggleListeningFromExternal() {
+            instance?.toggleListening()
         }
 
-        fun setBubbleEnabled(context: Context, enabled: Boolean) {
+        /** Sun raha hai ya nahi — Quick Settings tile ke liye. */
+        fun isListening(): Boolean {
+            val service = instance ?: return false
+            return service.listeningSessionActive ||
+                service.speechEngine?.isCurrentlyListening() == true
+        }
+
+        /** Continuous mode on hai ya nahi (default ON). */
+        fun isContinuousEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_CONTINUOUS_ENABLED, true)
+        }
+
+        fun setContinuousEnabled(context: Context, enabled: Boolean) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
-                .putBoolean(KEY_BUBBLE_ENABLED, enabled)
+                .putBoolean(KEY_CONTINUOUS_ENABLED, enabled)
                 .apply()
-            val service = instance
-            if (service != null) {
-                if (enabled) service.floatingMicManager?.show()
-                else service.floatingMicManager?.hide()
-            }
         }
 
         /** Boli hui line chalao — pehle macro, phir parser. */
