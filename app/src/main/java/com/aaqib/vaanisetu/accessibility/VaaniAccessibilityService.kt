@@ -1,12 +1,19 @@
 package com.aaqib.vaanisetu.accessibility
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Path
 import android.graphics.Rect
@@ -18,6 +25,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import com.aaqib.vaanisetu.ShortcutTriggerActivity
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.HindiDictionary
@@ -41,12 +49,17 @@ import com.aaqib.vaanisetu.voice.HindiSpeechEngine
  *   fallback; submitAfterType ho to SDK 30+ par IME Enter se search submit.
  * - ClickByText: HindiDictionary ke 55+ button synonyms + phonetic fallback
  *   (cross-script). Ek hi naam ke kai button milen to sabse saaf/shirsh
- *   match chuno; barabar hon to number dikhakar chunne ka sujhav do.
+ *   match par click karo — bina poochhe number overlay kabhi mat dikhao.
+ *   Number overlay sirf tabhi dikhe jab user khud "नंबर दिखाओ" bole.
  * - Camera/Media: "फोटो खींचो" → shutter button; "वीडियो चलाओ / रोको" →
  *   screen par play/pause button click. (System media key-event ka
  *   AccessibilityService mein koi public API nahi hai — isliye click hi
  *   ekmatra rasta hai; key-event fallback hataya gaya.)
  * - Unknown command par ek chhota sahi Hindi example sujhao.
+ * - Lock screen / AOD: screen off hote hi bubble + number overlay chhupao;
+ *   unlock par pehle on raha bubble wapas dikhao.
+ * - Notification + Quick Settings Tile: bubble ke bina kisi bhi app se
+ *   mic chalao (ShortcutTriggerActivity se).
  * - Multi-step chain: App ke baad ~800ms, click ke baad ~900ms.
  * - Floating mic bubble: tap par hi sunta hai, command milte hi band (battery bachao).
  * - Macro: pehle MacroStore mein trigger dhoondhta hai, phir parser chalata hai.
@@ -64,6 +77,10 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** Aakhri suna hua text — mini status pill mein dikhane ke liye. */
     private var lastHeardText: String = ""
 
+    /** Lock se pehle bubble dikh raha tha ya nahi — unlock par wapas lane ke liye. */
+    private var wasBubbleShowingBeforeLock = false
+    private var screenReceiverRegistered = false
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         mainHandler = Handler(Looper.getMainLooper())
@@ -77,6 +94,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (isBubbleEnabled(this)) {
             floatingMicManager?.show()
         }
+        registerScreenReceiver()
+        showReadyNotification()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -106,6 +125,8 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     /** Engine, overlay aur bubble — teeno ko poori tarah band karo. */
     private fun cleanup() {
+        unregisterScreenReceiver()
+        hideReadyNotification()
         if (::mainHandler.isInitialized) {
             mainHandler.removeCallbacksAndMessages(null)
         }
@@ -130,6 +151,104 @@ class VaaniAccessibilityService : AccessibilityService() {
         floatingMicManager = null
         numberedNodes = emptyList()
         if (instance == this) instance = null
+    }
+
+    // ---- Lock screen / AOD: screen off par chhupao, unlock par wapas lao ----
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    wasBubbleShowingBeforeLock = floatingMicManager?.isShowing() == true
+                    hideNumbers()
+                    floatingMicManager?.hide()
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    if (wasBubbleShowingBeforeLock &&
+                        isBubbleEnabled(this@VaaniAccessibilityService)
+                    ) {
+                        floatingMicManager?.show()
+                    }
+                    wasBubbleShowingBeforeLock = false
+                }
+            }
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(screenOffReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        } catch (e: Exception) {
+            screenReceiverRegistered = false
+        }
+    }
+
+    private fun unregisterScreenReceiver() {
+        if (!screenReceiverRegistered) return
+        try {
+            unregisterReceiver(screenOffReceiver)
+        } catch (e: Exception) {
+            // Pehle se unregister ho to ignore karo.
+        }
+        screenReceiverRegistered = false
+    }
+
+    // ---- Notification shortcut: shaant ongoing notification ----
+
+    private fun showReadyNotification() {
+        // Android 13+ par bina POST_NOTIFICATIONS ke notification nahi dikhegi.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+        }
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                NOTIFICATION_CHANNEL_ID, "वाणीसेतु", NotificationManager.IMPORTANCE_LOW
+            ).apply { setShowBadge(false) }
+            manager.createNotificationChannel(channel)
+        }
+        val intent = Intent(this, ShortcutTriggerActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pending = PendingIntent.getActivity(
+            this, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder
+            .setContentTitle("वाणीसेतु तैयार है")
+            .setContentText("बोलने के लिए टैप करें")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(pending)
+            .setOngoing(true)
+            .build()
+        manager.notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun hideReadyNotification() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return
+        manager.cancel(NOTIFICATION_ID)
     }
 
     // ---- Spoken text entry point (MainActivity + floating bubble, dono) ----
@@ -266,16 +385,13 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * ClickByText ka aakhri faisla — click, ambiguous-sujhav, ya "nahi mila".
+     * ClickByText ka aakhri faisla — click ya "nahi mila". Bina poochhe
+     * number overlay kabhi mat dikhao; number sirf "नंबर दिखाओ" par dikhte hain.
      * Async aur sync dono raste yahi use karte hain.
      */
     private fun clickResultFor(text: String, match: TextMatch): String {
         val node = match.node
         if (node != null && clickNode(node)) return "\"$text\" दबा दिया ✓"
-        if (node == null && match.count > 1) {
-            showNumbersInternal()
-            return "\"$text\" के ${match.count} बटन मिले — नंबर दिखा दिए, नंबर बोलकर चुनें"
-        }
         return "\"$text\" नहीं मिला"
     }
 
@@ -500,8 +616,9 @@ class VaaniAccessibilityService : AccessibilityService() {
      * Text wala clickable node dhoondo — dictionary synonyms (55+ buttons),
      * phir phonetic fallback (cross-script, matra-tolerant).
      * Score: exact label 100, shuru mein 80, beech mein 60, phonetic 72–100.
-     * Kai button barabar score par hon to node null + count — caller number
-     * dikhakar chunne ka sujhav dega. Password field kabhi target nahi banta.
+     * Barabar score par bhi sabse upar wala (shirsh) match chuno — andaze se
+     * mat ruko, number overlay bhi mat dikhao. Password field kabhi target
+     * nahi banta.
      */
     private fun findClickableTextNode(rawText: String): TextMatch {
         val root = rootInActiveWindow ?: return TextMatch(null, 0)
@@ -591,10 +708,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 .thenBy { it.top }
                 .thenBy { it.left }
         )
-        // Do button barabar score par hon to andaze se mat chuno — sujhav do.
-        if (sorted.size >= 2 && sorted[0].score == sorted[1].score) {
-            return TextMatch(null, sorted.size)
-        }
+        // Barabar score par bhi sabse upar wala (shirsh) chuno.
         return TextMatch(sorted[0].node, sorted.size)
     }
 
@@ -697,6 +811,14 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     companion object {
         private var instance: VaaniAccessibilityService? = null
+
+        private const val NOTIFICATION_ID = 1001
+        private const val NOTIFICATION_CHANNEL_ID = "vaanisetu_ready"
+
+        /** Bahar se (notification / Quick Settings tile) mic chalao. */
+        fun startListeningFromExternal() {
+            instance?.startBubbleListening()
+        }
 
         /** MainActivity step log ke liye — onResume mein set, onPause mein null. */
         var onStepLog: ((String) -> Unit)? = null

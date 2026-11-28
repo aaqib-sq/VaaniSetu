@@ -3,6 +3,7 @@ package com.aaqib.vaanisetu
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -48,6 +49,11 @@ class MainActivity : AppCompatActivity() {
             tvListeningState.text = "स्थिति: माइक की अनुमति नहीं दी गई"
         }
     }
+
+    /** Android 13+ notification अनुमति — na mile to bhi app waise hi chalegi. */
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Koi action nahi — notification sirf shortcut ke liye hai */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,6 +130,18 @@ class MainActivity : AppCompatActivity() {
         refreshAccessibilityStatus()
         refreshBubbleToggle()
         refreshMacroList()
+        requestNotificationPermissionIfNeeded()
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 
     override fun onResume() {

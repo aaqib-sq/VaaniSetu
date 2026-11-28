@@ -28,7 +28,7 @@ object HindiDictionary {
         "boss", "kindly", "thoda", "abhi", "wala",
         "अरे", "सुनो", "देखो", "तो", "ना", "जी", "बस",
         "ji", "suno", "dekho", "toh", "na", "chalo", "achha",
-        "चलो", "अच्छा", "मुझे", "मेरा", "मेरी", "mujhe"
+        "चलो", "अच्छा"
     )
 
     /** Multi-word filler phrases — pehle ye hatate hain. */
@@ -200,8 +200,7 @@ object HindiDictionary {
         "take photo" to listOf(
             "फोटो खींचो", "photo khicho", "फोटो लो", "photo lo",
             "सेल्फी लो", "selfie lo", "कैप्चर करो", "capture karo",
-            "क्लिक करो", "click karo", "शटर", "shutter",
-            "कैप्चर", "capture", "कैमरा", "camera", "फोटो क्लिक करो"
+            "शटर", "shutter", "कैप्चर", "capture", "फोटो क्लिक करो"
         ),
         "record" to listOf("रिकॉर्ड", "रिकॉर्ड करो", "रिकॉर्डिंग"),
         "stop" to listOf("स्टॉप", "रोक दो"),
@@ -212,7 +211,7 @@ object HindiDictionary {
         "confirm" to listOf("कन्फर्म", "पुष्टि करो", "हाँ"),
         "yes" to listOf("हाँ", "हां", "जी हाँ"),
         "no" to listOf("नहीं", "नही", "ना"),
-        "more" to listOf("और", "ज़्यादा", "अधिक"),
+        "more" to listOf("और दिखाओ", "ज़्यादा", "अधिक"),
         "menu" to listOf("मेनू", "मेन्यु"),
         "clear" to listOf("क्लियर", "साफ़", "साफ करो"),
         "select" to listOf("सिलेक्ट", "चुनो", "चुनें"),
