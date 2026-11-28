@@ -196,6 +196,22 @@ object HindiCommandParser {
             return VoiceCommand.CloseCurrentApp
         }
 
+        // 2b2. "<ऐप> बंद करो" — "बंद करो" se pehle app ka naam mile to
+        // seedha Home (CloseCurrentApp), "close" button dabana nahi.
+        // ("बंद" buttonSynonyms mein "close" hai — wahi purana bug tha.)
+        // Akela "बंद करो" yahan nahi aata — before khaali hota hai.
+        if (lower.endsWith("बंद करो") || lower.endsWith("band karo")) {
+            val before = lower
+                .removeSuffix("बंद करो")
+                .removeSuffix("band karo")
+                .trim()
+            if (before.isNotEmpty() &&
+                HindiDictionary.resolveAppName(before, allowContains = true) != null
+            ) {
+                return VoiceCommand.CloseCurrentApp
+            }
+        }
+
         // 2c. System commands — OpenApp SE PEHLE (warna "नोटिफिकेशन"
         // galti se Notes app khol deta).
         if (lower in setOf(

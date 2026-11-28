@@ -29,6 +29,9 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
     private var pillView: TextView? = null
     private var hideRunnable: Runnable? = null
 
+    /** Pill par abhi kaun sa border hai — baar-baar badalne se flicker hota hai. */
+    private var lastListeningState: Boolean? = null
+
     /** Sun raha hai — siyan border ke saath, live partial text bhi (2s timer). */
     fun showListening(partial: String = "") {
         val text = if (partial.isBlank()) {
@@ -86,22 +89,36 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
             }
         }
         pillView = null
+        lastListeningState = null
     }
 
     private fun show(text: String, listening: Boolean, autoHideMs: Long) {
         hideRunnable?.let { handler.removeCallbacks(it) }
         hideRunnable = null
-        val view = pillView ?: createPillView().also { pillView = it }
-        view.animate().cancel()
-        view.translationY = 0f
-        view.alpha = 1f
-        view.text = text
-        view.background = pillBackground(listening)
-        if (view.parent == null) {
+        val existing = pillView
+        if (existing != null && existing.parent != null) {
+            // Pill pehle se dikh rahi hai — text aur border seedha update
+            // karo, hatakar dobara add mat karo (flicker nahi dikhega).
+            // Border sirf tab badlo jab sunne ki haalat badli ho — har
+            // live shabd par naya drawable lagane se hi jhatka dikhta tha.
+            existing.animate().cancel()
+            existing.translationY = 0f
+            existing.alpha = 1f
+            existing.text = text
+            if (lastListeningState != listening) {
+                existing.background = pillBackground(listening)
+                lastListeningState = listening
+            }
+        } else {
+            val view = createPillView().also { pillView = it }
+            view.text = text
+            view.background = pillBackground(listening)
+            lastListeningState = listening
             try {
                 windowManager.addView(view, pillParams())
             } catch (e: Exception) {
                 pillView = null
+                lastListeningState = null
                 return
             }
         }
