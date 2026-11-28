@@ -406,7 +406,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                         lastErrorWasRecoverable = false
                         consecutiveNoMatchCount++
-                        if (consecutiveNoMatchCount >= 3) {
+                        if (consecutiveNoMatchCount >= 6) {
                             stopListeningSession()
                         }
                     }
@@ -446,7 +446,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             consecutiveRecoverErrors = 0
             lastErrorWasRecoverable = false
             engine.startListening()
-            feedbackPillManager?.showListeningStarted()
+            feedbackPillManager?.showListening()
         }
     }
 
@@ -474,7 +474,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         if (!listeningSessionActive) return
         if (!isContinuousEnabled(this)) return
-        if (consecutiveNoMatchCount >= 3) return
+        if (consecutiveNoMatchCount >= 6) return
         mainHandler.postDelayed({
             if (!listeningSessionActive) return@postDelayed
             if (!isContinuousEnabled(this)) return@postDelayed

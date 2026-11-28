@@ -141,6 +141,16 @@ object HindiCommandParser {
     /** Ek step ko command mein badlo. */
     fun parseSingle(segment: String): VoiceCommand {
         var text = segment.trim().replace(Regex("\\s+"), " ")
+        // 0a. "थोड़ा नीचे/ऊपर" — cleanFillers SE PEHLE: "थोड़ा" khud
+        // filler hai, warna katkar "नीचे"/"ऊपर" reh jata aur scroll
+        // set mein nahi milta.
+        val trimmedLower = text.lowercase()
+        if (trimmedLower == "थोड़ा नीचे" || trimmedLower == "थोडा नीचे") {
+            return VoiceCommand.Scroll(ScrollDirection.DOWN)
+        }
+        if (trimmedLower == "थोड़ा ऊपर" || trimmedLower == "थोडा ऊपर") {
+            return VoiceCommand.Scroll(ScrollDirection.UP)
+        }
         // 0. Sunna band karo — cleanFillers SE PEHLE: "सुनो" khud filler hai,
         // warna "सुनो बंद करो" se "सुनो" katkar "बंद करो" ban jata aur
         // galti se Home chala jata. "सोना" = "सुनना" ka galat-suna roop.
@@ -196,8 +206,9 @@ object HindiCommandParser {
             return VoiceCommand.OpenNotifications
         }
         if (lower in setOf(
-                "रीसेंट ऐप्स", "पिछले ऐप्स", "रीसेंट दिखाओ",
-                "recent apps", "show recents"
+                "रीसेंट ऐप्स", "रीसेंट ऐप", "रिसेंट ऐप्स", "रिसेंट ऐप",
+                "रीसेंट", "रिसेंट", "पिछला ऐप", "पिछले ऐप्स",
+                "रीसेंट दिखाओ", "recent app", "recent apps", "show recents"
             )
         ) {
             return VoiceCommand.OpenRecents

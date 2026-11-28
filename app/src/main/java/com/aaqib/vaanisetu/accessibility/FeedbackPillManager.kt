@@ -29,12 +29,7 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
     private var pillView: TextView? = null
     private var hideRunnable: Runnable? = null
 
-    /** Mic shuru hua — 2 second dikhakar slide-up se chhup jao. */
-    fun showListeningStarted() {
-        show("वाणीसेतु सुनना शुरू", listening = true, autoHideMs = 2000)
-    }
-
-    /** Sun raha hai — neeli border ke saath, live partial text bhi (2s timer). */
+    /** Sun raha hai — siyan border ke saath, live partial text bhi (2s timer). */
     fun showListening(partial: String = "") {
         val text = if (partial.isBlank()) {
             "सुन रहा है..."
@@ -134,7 +129,7 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
             cornerRadius = 999f
             setColor(Color.parseColor("#CC000000"))
             if (listening) {
-                setStroke(dp(2), Color.parseColor("#448AFF"))
+                setStroke(dp(2), Color.parseColor("#00D4FF"))
             }
         }
     }
