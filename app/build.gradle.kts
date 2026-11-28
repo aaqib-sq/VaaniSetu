@@ -15,7 +15,22 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        create("ciDebug") {
+            storeFile = file(System.getenv("VAANISETU_KEYSTORE_PATH") ?: "vaanisetu-debug.keystore")
+            storePassword = System.getenv("VAANISETU_KEYSTORE_PASSWORD") ?: "vaanisetu"
+            keyAlias = System.getenv("VAANISETU_KEY_ALIAS") ?: "vaanisetu"
+            keyPassword = System.getenv("VAANISETU_KEY_PASSWORD") ?: "vaanisetu"
+        }
+    }
+
     buildTypes {
+        debug {
+            val keystoreFile = file(System.getenv("VAANISETU_KEYSTORE_PATH") ?: "vaanisetu-debug.keystore")
+            if (keystoreFile.exists()) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
+        }
         release {
             isMinifyEnabled = false
         }
