@@ -450,6 +450,30 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Engine ya bhasha badli — purana SpeechRecognizer Main Thread par
+     * destroy() karke naya engine turant lagao. Session chal rahi ho to
+     * naye engine se turant phir suno; warna agli baar apne aap banega.
+     */
+    private fun applyNewSpeechEngine() {
+        if (!::mainHandler.isInitialized) return
+        mainHandler.post {
+            try {
+                speechEngine?.destroy()
+            } catch (e: Exception) {
+                // Ignore karo.
+            }
+            speechEngine = null
+            if (listeningSessionActive) {
+                try {
+                    ensureEngine().startListening()
+                } catch (e: Exception) {
+                    // Ignore karo.
+                }
+            }
+        }
+    }
+
     /** Continuous session poori tarah band karo — dobara restart mat karo. */
     private fun stopListeningSession() {
         listeningSessionActive = false
@@ -1032,6 +1056,11 @@ class VaaniAccessibilityService : AccessibilityService() {
         /** Bahar se (notification / tile / shortcut) mic toggle karo. */
         fun toggleListeningFromExternal() {
             instance?.toggleListening()
+        }
+
+        /** Engine ya bhasha badli — purana recognizer khatm karke naya lagao. */
+        fun reloadSpeechEngine() {
+            instance?.applyNewSpeechEngine()
         }
 
         /** Sun raha hai ya nahi — Quick Settings tile ke liye. */

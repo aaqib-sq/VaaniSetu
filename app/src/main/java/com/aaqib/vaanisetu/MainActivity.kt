@@ -21,11 +21,14 @@ import com.aaqib.vaanisetu.macro.Macro
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.voice.OfflinePackChecker
+import com.aaqib.vaanisetu.voice.SpeechEngineConfig
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvPackStatus: TextView
     private lateinit var btnDownloadModel: Button
+    private lateinit var btnSpeechEngine: Button
+    private lateinit var btnLanguageMode: Button
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnAccessibility: Button
     private lateinit var swContinuous: Switch
@@ -70,6 +73,8 @@ class MainActivity : AppCompatActivity() {
 
         tvPackStatus = findViewById(R.id.tvPackStatus)
         btnDownloadModel = findViewById(R.id.btnDownloadModel)
+        btnSpeechEngine = findViewById(R.id.btnSpeechEngine)
+        btnLanguageMode = findViewById(R.id.btnLanguageMode)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         btnAccessibility = findViewById(R.id.btnAccessibility)
         swContinuous = findViewById(R.id.swContinuous)
@@ -87,6 +92,14 @@ class MainActivity : AppCompatActivity() {
             val msg = OfflinePackChecker.triggerHindiDownloadOrOpenSettings(this)
             tvListeningState.text = msg
             refreshPackStatus()
+        }
+
+        btnSpeechEngine.setOnClickListener {
+            showEnginePickerDialog()
+        }
+
+        btnLanguageMode.setOnClickListener {
+            showLanguagePickerDialog()
         }
 
         btnAccessibility.setOnClickListener {
@@ -115,6 +128,7 @@ class MainActivity : AppCompatActivity() {
         refreshAccessibilityStatus()
         refreshContinuousSwitch()
         refreshMacroList()
+        refreshSpeechButtons()
         requestNotificationPermissionIfNeeded()
         // Tile/Shortcut se aaye ho to OK popup onResume ke gate se dikhega.
     }
@@ -160,6 +174,7 @@ class MainActivity : AppCompatActivity() {
         refreshAccessibilityStatus()
         refreshContinuousSwitch()
         refreshMacroList()
+        refreshSpeechButtons()
         btnListen.text = if (VaaniAccessibilityService.isListening()) {
             "सुन रहा है... (रोकने के लिए दबाएं)"
         } else {
@@ -272,6 +287,55 @@ class MainActivity : AppCompatActivity() {
         } else {
             "Accessibility चालू करें"
         }
+    }
+
+    // ---- Speech engine + language picker ----
+
+    private fun refreshSpeechButtons() {
+        btnSpeechEngine.text =
+            "स्पीच इंजन: ${SpeechEngineConfig.engineLabel(this, SpeechEngineConfig.getEngineId(this))}"
+        btnLanguageMode.text =
+            "भाषा मोड: ${SpeechEngineConfig.languageLabel(SpeechEngineConfig.getLanguageMode(this))}"
+    }
+
+    private fun showEnginePickerDialog() {
+        val options = SpeechEngineConfig.listEngines(this)
+        val labels = options.map { it.label }.toTypedArray()
+        val current = SpeechEngineConfig.getEngineId(this)
+        val checked = options.indexOfFirst { it.id == current }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("स्पीच इंजन चुनें")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                SpeechEngineConfig.setEngineId(this, options[which].id)
+                refreshSpeechButtons()
+                VaaniAccessibilityService.reloadSpeechEngine()
+                appendStepLog("स्पीच इंजन बदला: ${options[which].label} ✓")
+                dialog.dismiss()
+            }
+            .setNegativeButton("रद्द करें", null)
+            .show()
+    }
+
+    private fun showLanguagePickerDialog() {
+        val modes = listOf(
+            SpeechEngineConfig.LANG_HINDI,
+            SpeechEngineConfig.LANG_BILINGUAL,
+            SpeechEngineConfig.LANG_ENGLISH
+        )
+        val labels = modes.map { SpeechEngineConfig.languageLabel(it) }.toTypedArray()
+        val checked = modes.indexOf(SpeechEngineConfig.getLanguageMode(this))
+            .coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("भाषा मोड चुनें")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                SpeechEngineConfig.setLanguageMode(this, modes[which])
+                refreshSpeechButtons()
+                VaaniAccessibilityService.reloadSpeechEngine()
+                appendStepLog("भाषा मोड बदला: ${labels[which]} ✓")
+                dialog.dismiss()
+            }
+            .setNegativeButton("रद्द करें", null)
+            .show()
     }
 
     // ---- Continuous listening switch ----

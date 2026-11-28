@@ -1,5 +1,6 @@
 package com.aaqib.vaanisetu.voice
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -44,14 +45,37 @@ class HindiSpeechEngine(
             return
         }
 
-        ensureRecognizer(canUseOnDevice)
+        val engineId = SpeechEngineConfig.getEngineId(context)
+        val languageMode = SpeechEngineConfig.getLanguageMode(context)
+        ensureRecognizer(engineId)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+            when (languageMode) {
+                SpeechEngineConfig.LANG_ENGLISH -> {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
+                }
+                SpeechEngineConfig.LANG_BILINGUAL -> {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        putExtra(
+                            RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true
+                        )
+                        putExtra(
+                            RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
+                            arrayListOf("hi-IN", "en-IN")
+                        )
+                    }
+                }
+                else -> {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                }
+            }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             if (!usingOnDevice) {
@@ -65,7 +89,7 @@ class HindiSpeechEngine(
             if (usingOnDevice) {
                 "स्थिति: On-Device इंजन सुन रहा है... बोलें"
             } else {
-                "स्थिति: सिस्टम इंजन सुन रहा है... बोलें"
+                "स्थिति: ${SpeechEngineConfig.engineLabel(context, engineId)} सुन रहा है... बोलें"
             }
         )
         recognizer?.startListening(intent)
@@ -87,13 +111,36 @@ class HindiSpeechEngine(
         recognizer = null
     }
 
-    private fun ensureRecognizer(preferOnDevice: Boolean) {
+    private fun ensureRecognizer(engineId: String) {
         if (recognizer != null) return
-        usingOnDevice = preferOnDevice
-        recognizer = if (preferOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(context)
+        val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        recognizer = when {
+            engineId == SpeechEngineConfig.ENGINE_ON_DEVICE && canUseOnDevice -> {
+                usingOnDevice = true
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            }
+            engineId.startsWith("component:") &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                usingOnDevice = false
+                val component = ComponentName.unflattenFromString(
+                    engineId.removePrefix("component:")
+                )
+                try {
+                    if (component != null) {
+                        SpeechRecognizer.createSpeechRecognizer(context, component)
+                    } else {
+                        SpeechRecognizer.createSpeechRecognizer(context)
+                    }
+                } catch (e: Exception) {
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+            }
+            else -> {
+                // "system_default" ya on-device na milne par fallback.
+                usingOnDevice = false
+                SpeechRecognizer.createSpeechRecognizer(context)
+            }
         }.apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {

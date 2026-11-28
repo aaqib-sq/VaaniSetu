@@ -44,6 +44,20 @@
             android:layout_marginTop="10dp"
             android:text="ऑन-डिवाइस हिंदी पैक डाउनलोड / जांचें" />
 
+        <Button
+            android:id="@+id/btnSpeechEngine"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="स्पीच इंजन: On-Device (ऑफलाइन)" />
+
+        <Button
+            android:id="@+id/btnLanguageMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="भाषा मोड: हिंदी (hi-IN)" />
+
         <TextView
             android:id="@+id/tvAccessibilityStatus"
             android:layout_width="match_parent"
