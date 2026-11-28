@@ -1,0 +1,145 @@
+package com.aaqib.vaanisetu.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+
+class HindiSpeechEngine(
+    private val context: Context,
+    private val onListeningChanged: (Boolean) -> Unit,
+    private val onStatusText: (String) -> Unit,
+    private val onPartialText: (String) -> Unit,
+    private val onFinalResults: (List<String>) -> Unit,
+    private val onErrorText: (String) -> Unit
+) {
+
+    private var recognizer: SpeechRecognizer? = null
+    private var isListening = false
+
+    fun isCurrentlyListening(): Boolean = isListening
+
+    fun startListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            onErrorText("फोन में Speech Recognition उपलब्ध नहीं है।")
+            return
+        }
+
+        if (isListening) {
+            stopListening()
+            return
+        }
+
+        ensureRecognizer()
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+
+        isListening = true
+        onListeningChanged(true)
+        onStatusText("स्थिति: सुन रहा है... हिंदी में बोलें")
+        recognizer?.startListening(intent)
+    }
+
+    fun stopListening() {
+        if (isListening) {
+            isListening = false
+            onListeningChanged(false)
+            onStatusText("स्थिति: प्रोसेस हो रहा है...")
+            recognizer?.stopListening()
+        }
+    }
+
+    fun destroy() {
+        isListening = false
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private fun ensureRecognizer() {
+        if (recognizer != null) return
+        recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    onStatusText("स्थिति: माइक तैयार है, बोलिए...")
+                }
+
+                override fun onBeginningOfSpeech() {
+                    onStatusText("स्थिति: आवाज़ मिल रही है...")
+                }
+
+                override fun onRmsChanged(rmsdB: Float) = Unit
+
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+                override fun onEndOfSpeech() {
+                    isListening = false
+                    onListeningChanged(false)
+                    onStatusText("स्थिति: आवाज़ समाप्त, पहचान जारी...")
+                }
+
+                override fun onError(error: Int) {
+                    isListening = false
+                    onListeningChanged(false)
+                    val message = mapErrorToHindi(error)
+                    onStatusText("स्थिति: त्रुटि")
+                    onErrorText(message)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListening = false
+                    onListeningChanged(false)
+                    val matches = results?.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION
+                    ) ?: arrayListOf()
+                    if (matches.isEmpty()) {
+                        onStatusText("स्थिति: कोई शब्द नहीं मिला")
+                        onErrorText("कोई आवाज़ समझ नहीं आई, फिर से प्रयास करें।")
+                    } else {
+                        onStatusText("स्थिति: पूर्ण")
+                        onFinalResults(matches)
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION
+                    )?.firstOrNull()
+                    if (!partial.isNullOrBlank()) {
+                        onPartialText(partial)
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+        }
+    }
+
+    private fun mapErrorToHindi(error: Int): String {
+        return when (error) {
+            SpeechRecognizer.ERROR_AUDIO -> "ऑडियो रिकॉर्ड करने में समस्या आई।"
+            SpeechRecognizer.ERROR_CLIENT -> "क्लाइंट स्तर पर त्रुटि हुई।"
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "माइक (RECORD_AUDIO) की अनुमति आवश्यक है।"
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ऑफलाइन पैक नहीं मिला या नेटवर्क त्रुटि हुई। कृपया ऑफलाइन हिंदी पैक जांचें।"
+            SpeechRecognizer.ERROR_NO_MATCH -> "कोई आवाज़ समझ नहीं आई, थोड़ा साफ और पास से बोलें।"
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "स्पीच इंजन व्यस्त है, एक सेकंड बाद प्रयास करें।"
+            SpeechRecognizer.ERROR_SERVER -> "स्पीच सर्विस से त्रुटि मिली।"
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "कोई आवाज़ सुनाई नहीं दी।"
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "इस डिवाइस में हिंदी (hi-IN) समर्थित नहीं है।"
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "ऑफलाइन हिंदी पैक डाउनलोड नहीं है। ऊपर सेटिंग्स से डाउनलोड करें।"
+            else -> "अज्ञात त्रुटि (कोड: $error)"
+        }
+    }
+}
