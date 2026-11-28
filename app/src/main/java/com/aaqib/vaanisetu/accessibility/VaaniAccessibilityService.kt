@@ -207,8 +207,10 @@ class VaaniAccessibilityService : AccessibilityService() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     hideNumbers()
-                    feedbackPillManager?.hide()
                     stopListeningSession()
+                    // stopListeningSession "सुनना बंद" pill dikhata hai —
+                    // lock screen par use turant hata do.
+                    feedbackPillManager?.hide()
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     // Bubble hat gaya — unlock par kuch wapas nahi lana.
@@ -325,6 +327,17 @@ class VaaniAccessibilityService : AccessibilityService() {
     // ---- Spoken text entry point (MainActivity + floating bubble, dono) ----
 
     private fun handleSpokenTextInternal(text: String, onStep: (String) -> Unit) {
+        // Pill dikh rahi thi (session chal raha hai) aur user ne sirf
+        // "बंद करो" / "रोको" bola — matlab sunna band karo, Home nahi.
+        val trimmed = text.trim().lowercase()
+        if (listeningSessionActive && trimmed in setOf(
+                "बंद करो", "रोको", "band karo", "बंद", "stop", "स्टॉप"
+            )
+        ) {
+            postStep(onStep, "सुनना बंद कर दिया ✓")
+            stopListeningSession()
+            return
+        }
         val macro = MacroStore.findByTrigger(this, text)
         val commands = if (macro != null) {
             postStep(onStep, "मैक्रो चला: ${macro.triggerPhrase} ✓")
@@ -350,11 +363,9 @@ class VaaniAccessibilityService : AccessibilityService() {
                 // Continuous session ke beech ka chhota gap (end-of-speech)
                 // UI ko mat hilao — sirf session start/stop par update karo.
                 if (listening) {
-                    feedbackPillManager?.showListening()
                     updateReadyNotification(true)
                     requestTileRefresh()
                 } else if (!listeningSessionActive) {
-                    feedbackPillManager?.hide()
                     updateReadyNotification(false)
                     requestTileRefresh()
                 }
@@ -395,7 +406,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                         }
                     }
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-                    SpeechRecognizer.ERROR_CLIENT -> {
+                    SpeechRecognizer.ERROR_CLIENT,
+                    SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> {
                         // Engine 350ms baad khud retry karega — pehli baar
                         // mauka do, lagatar doosri baar aaye to session band karo.
                         lastErrorWasRecoverable = true
@@ -429,7 +441,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             consecutiveRecoverErrors = 0
             lastErrorWasRecoverable = false
             engine.startListening()
-            feedbackPillManager?.showListening()
+            feedbackPillManager?.showListeningStarted()
         }
     }
 
@@ -443,7 +455,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             // Ignore karo.
         }
-        feedbackPillManager?.hide()
+        feedbackPillManager?.showStopped()
         updateReadyNotification(false)
         requestTileRefresh()
     }

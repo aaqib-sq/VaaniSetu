@@ -15,10 +15,11 @@ import kotlin.math.roundToInt
 
 /**
  * Top-center live feedback pill — TYPE_ACCESSIBILITY_OVERLAY, status bar ke
- * theek neeche, screen ke upar beech mein. Sunte samay neeli border ke saath
- * "सुन रहा है..." + live partial text; command result ya error 2.5 second
- * dikhakar apne aap chhup jata hai. Non-clickable; screen off / cleanup par
- * turant chhup jata hai.
+ * theek neeche, screen ke upar beech mein. Pill kabhi screen par chipki
+ * nahi rehti: har message 2 second (band hone par 1.5 second) dikhakar
+ * upar ki or slide-up animation se chhup jata hai. Sunte samay neeli
+ * border ke saath "सुन रहा है..." + live partial text. Non-clickable;
+ * screen off / cleanup par turant (bina animation) chhup jata hai.
  */
 class FeedbackPillManager(private val service: VaaniAccessibilityService) {
 
@@ -28,25 +29,61 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
     private var pillView: TextView? = null
     private var hideRunnable: Runnable? = null
 
-    /** Sun raha hai — neeli border ke saath, live partial text bhi. */
+    /** Mic shuru hua — 2 second dikhakar slide-up se chhup jao. */
+    fun showListeningStarted() {
+        show("वाणीसेतु सुनना शुरू", listening = true, autoHideMs = 2000)
+    }
+
+    /** Sun raha hai — neeli border ke saath, live partial text bhi (2s timer). */
     fun showListening(partial: String = "") {
         val text = if (partial.isBlank()) {
             "सुन रहा है..."
         } else {
             "सुन रहा है... $partial"
         }
-        show(text, listening = true, autoHideMs = 0)
+        show(text, listening = true, autoHideMs = 2000)
     }
 
-    /** Command result ya error — 2.5 second dikhakar apne aap chhup jao. */
-    fun showMessage(text: String, autoHideMs: Long = 2500) {
+    /** Mic band hua — 1.5 second dikhakar slide-up se chhup jao. */
+    fun showStopped() {
+        show("वाणीसेतु सुनना बंद", listening = false, autoHideMs = 1500)
+    }
+
+    /** Command result ya error — 2 second dikhakar apne aap chhup jao. */
+    fun showMessage(text: String, autoHideMs: Long = 2000) {
         show(text, listening = false, autoHideMs = autoHideMs)
     }
 
+    /** Turant chhupao (bina animation) — screen off / cleanup ke liye. */
     fun hide() {
         hideRunnable?.let { handler.removeCallbacks(it) }
         hideRunnable = null
+        removeViewNow()
+    }
+
+    fun isShowing(): Boolean = pillView != null
+
+    /** Slide-up animation se chhupao — auto-hide ke liye. */
+    private fun hideAnimated() {
+        val view = pillView ?: return
+        hideRunnable?.let { handler.removeCallbacks(it) }
+        hideRunnable = null
+        view.animate().cancel()
+        view.animate()
+            .translationY(-dp(80).toFloat())
+            .alpha(0f)
+            .setDuration(300)
+            .withEndAction { removeViewNow() }
+            .start()
+    }
+
+    private fun removeViewNow() {
         pillView?.let { view ->
+            try {
+                view.animate().cancel()
+            } catch (e: Exception) {
+                // Ignore karo.
+            }
             try {
                 windowManager.removeView(view)
             } catch (e: Exception) {
@@ -56,12 +93,13 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
         pillView = null
     }
 
-    fun isShowing(): Boolean = pillView != null
-
     private fun show(text: String, listening: Boolean, autoHideMs: Long) {
         hideRunnable?.let { handler.removeCallbacks(it) }
         hideRunnable = null
         val view = pillView ?: createPillView().also { pillView = it }
+        view.animate().cancel()
+        view.translationY = 0f
+        view.alpha = 1f
         view.text = text
         view.background = pillBackground(listening)
         if (view.parent == null) {
@@ -73,7 +111,7 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
             }
         }
         if (autoHideMs > 0) {
-            val runnable = Runnable { hide() }
+            val runnable = Runnable { hideAnimated() }
             hideRunnable = runnable
             handler.postDelayed(runnable, autoHideMs)
         }

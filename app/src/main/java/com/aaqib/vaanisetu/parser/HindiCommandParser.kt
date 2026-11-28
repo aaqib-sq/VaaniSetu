@@ -131,6 +131,18 @@ object HindiCommandParser {
     /** Ek step ko command mein badlo. */
     fun parseSingle(segment: String): VoiceCommand {
         var text = segment.trim().replace(Regex("\\s+"), " ")
+        // 0. Sunna band karo — cleanFillers SE PEHLE: "सुनो" khud filler hai,
+        // warna "सुनो बंद करो" se "सुनो" katkar "बंद करो" ban jata aur
+        // galti se Home chala jata. "सोना" = "सुनना" ka galat-suna roop.
+        val rawLower = text.lowercase()
+        val hasListenWord = listOf(
+            "सुनना", "सुना", "सुनो", "सोना", "माइक", "लिसनिंग", "listening"
+        ).any { rawLower.contains(it) }
+        val hasStopWord = listOf("बंद", "रोको", "स्टॉप", "stop")
+            .any { rawLower.contains(it) }
+        if (hasListenWord && hasStopWord) {
+            return VoiceCommand.StopListening
+        }
         text = HindiDictionary.cleanFillers(text)
         if (text.isEmpty()) return VoiceCommand.Unknown(segment)
         text = normalizeDoSuffix(text)
@@ -153,22 +165,13 @@ object HindiCommandParser {
             return VoiceCommand.GoHome
         }
 
-        // 2a. Sunna band karo — lachila: "सुनना/सुना/माइक/लिसनिंग" +
-        // "बंद/रोको/स्टॉप" aaye to hamesha StopListening, kabhi CloseApp nahi.
-        // ("बंद करो" wale check se PEHLE, warna "माइक बंद करो" CloseApp ban jata)
-        val hasListenWord = listOf("सुनना", "सुना", "माइक", "लिसनिंग", "listening")
-            .any { lower.contains(it) }
-        val hasStopWord = listOf("बंद", "रोको", "स्टॉप", "stop")
-            .any { lower.contains(it) }
-        if (hasListenWord && hasStopWord) {
-            return VoiceCommand.StopListening
-        }
-
-        // 2b. App band karo — Home par jao (force-kill nahi, safe tareeka)
+        // 2b. App band karo — Home par jao (force-kill nahi, safe tareeka).
+        // Akela "बंद करो" / "band karo" kabhi Home nahi — bolchaal mein
+        // galti se koi app band na ho. Home sirf in saaf wakyansh se:
         if (lower in setOf(
-                "बंद करो", "ऐप बंद करो", "एप बंद करो", "बाहर आओ",
-                "band karo", "close app", "exit"
-            ) || lower.endsWith("बंद करो") || lower.endsWith("band karo")
+                "ऐप बंद करो", "एप बंद करो", "बाहर आओ", "होम जाओ",
+                "close app", "exit", "go home"
+            )
         ) {
             return VoiceCommand.CloseCurrentApp
         }

@@ -25,6 +25,9 @@ class HindiSpeechEngine(
     private var isListening = false
     private var usingOnDevice = false
 
+    /** Ek hi error-episode mein kitni baar recover-retry ho chuka — adhiktam 2. */
+    private var recoverRetryCount = 0
+
     fun isCurrentlyListening(): Boolean = isListening
 
     fun startListening() {
@@ -71,6 +74,7 @@ class HindiSpeechEngine(
     fun stopListening() {
         if (isListening) {
             isListening = false
+            recoverRetryCount = 0
             onListeningChanged(false)
             onStatusText("स्थिति: प्रोसेस हो रहा है...")
             recognizer?.stopListening()
@@ -118,22 +122,27 @@ class HindiSpeechEngine(
                     onErrorCode?.invoke(error)
                     onErrorText(message)
                     if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
-                        error == SpeechRecognizer.ERROR_CLIENT
+                        error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
                     ) {
                         // Auto-recover: purana recognizer khatm karke naya
-                        // banao, 350ms baad ek baar retry karo.
-                        recognizer?.destroy()
-                        recognizer = null
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            if (onShouldRecover?.invoke() == true) {
-                                startListening()
-                            }
-                        }, 350)
+                        // banao, 350ms baad retry karo — adhiktam 2 baar.
+                        if (recoverRetryCount < 2) {
+                            recoverRetryCount++
+                            recognizer?.destroy()
+                            recognizer = null
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                if (onShouldRecover?.invoke() == true) {
+                                    startListening()
+                                }
+                            }, 350)
+                        }
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
                     isListening = false
+                    recoverRetryCount = 0
                     onListeningChanged(false)
                     val matches = results?.getStringArrayList(
                         SpeechRecognizer.RESULTS_RECOGNITION
@@ -172,6 +181,7 @@ class HindiSpeechEngine(
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "स्पीच इंजन व्यस्त है, एक सेकंड बाद प्रयास करें।"
             SpeechRecognizer.ERROR_SERVER -> "स्पीच सर्विस से त्रुटि मिली।"
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "कोई आवाज़ सुनाई नहीं दी।"
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "सर्वर से कनेक्शन टूट गया है, फिर से प्रयास कर रहा हूँ।"
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "इस डिवाइस के On-Device इंजन में हिंदी (hi-IN) समर्थित नहीं है।"
             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "ऑन-डिवाइस हिंदी पैक डाउनलोड नहीं है। ऊपर 'डाउनलोड / जांचें' बटन दबाएं।"
             else -> "अज्ञात त्रुटि (कोड: $error)"

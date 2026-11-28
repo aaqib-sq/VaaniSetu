@@ -111,6 +111,10 @@ class MainActivity : AppCompatActivity() {
         refreshContinuousSwitch()
         refreshMacroList()
         requestNotificationPermissionIfNeeded()
+        // Tile/Shortcut se aaye ho aur Accessibility band hai to OK popup dikhao.
+        if (intent.getBooleanExtra("show_a11y_dialog", false)) {
+            btnListen.post { showAccessibilityPromptDialog() }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -149,7 +153,8 @@ class MainActivity : AppCompatActivity() {
         VaaniAccessibilityService.onServiceFinalText = { text ->
             runOnUiThread { tvFinalResult.text = text }
         }
-        refreshPackStatus()
+        // Pack check sirf onCreate mein — har onResume par chalane se
+        // sakriya speech connection toot sakta hai.
         refreshAccessibilityStatus()
         refreshContinuousSwitch()
         refreshMacroList()
