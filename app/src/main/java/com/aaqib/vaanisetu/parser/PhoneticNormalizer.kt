@@ -33,7 +33,9 @@ object PhoneticNormalizer {
         'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v",
         'श' to "s", 'ष' to "s", 'स' to "s", 'ह' to "h",
         'क़' to "k", 'ख़' to "k", 'ग़' to "g", 'ज़' to "z", 'फ़' to "f",
-        'ड़' to "r", 'ढ़' to "r", 'क्ष' to "ksh", 'त्र' to "tr", 'ज्ञ' to "g"
+        'ड़' to "r", 'ढ़' to "r"
+        // NOTE: 'क्ष'/'त्र'/'ज्ञ' yahan nahi — ye 3-akshar ke jod hain, Char nahi.
+        // Virama logic se khud hi sahi bante hain: क्ष→"ksh", त्र→"tr", ज्ञ→"jn".
     )
 
     private val vowelsIndependent = mapOf(
