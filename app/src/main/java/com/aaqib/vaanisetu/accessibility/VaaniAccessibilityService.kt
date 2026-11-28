@@ -3,6 +3,8 @@ package com.aaqib.vaanisetu.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,11 +14,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
+import com.aaqib.vaanisetu.parser.PhoneticNormalizer
 import com.aaqib.vaanisetu.parser.ScrollDirection
 import com.aaqib.vaanisetu.parser.VoiceCommand
 import com.aaqib.vaanisetu.voice.HindiSpeechEngine
@@ -24,13 +28,18 @@ import com.aaqib.vaanisetu.voice.HindiSpeechEngine
 /**
  * VaaniSetu ka AccessibilityService — voice command ko screen action mein badalta hai.
  *
- * - OpenApp: launcher apps mein Hindi/English naam se dhoondh kar kholta hai.
- * - ShowNumbers: clickable nodes par number badge dikhata hai.
- * - ClickNumber / ClickByText: node par click (pehle ACTION_CLICK, na ho to gesture tap).
- * - TypeText, Scroll, Back, Home.
- * - Multi-step chain: har step ke baad smart delay (App ~1600ms, click ~900ms).
+ * - OpenApp: launcher apps mein Hindi/English naam se dhoondh kar kholta hai
+ *   (exact na mile to phonetic fallback: "कैलकुलेटर" ↔ "Calculator").
+ * - ShowNumbers: clickable nodes par number badge dikhata hai (password field kabhi nahi).
+ * - ClickByText / TypeText: Smart Wait — target na mile to har 250ms par
+ *   max 3000ms tak retry, milte hi turant action (fixed delay ke bharose nahi).
+ * - Rock-solid TypeText: focus + click → ACTION_SET_TEXT → Clipboard + paste
+ *   fallback; submitAfterType ho to SDK 30+ par IME Enter se search submit.
+ * - ClickByText: Hindi-English synonyms + phonetic fallback (cross-script).
+ * - Multi-step chain: App ke baad ~800ms, click ke baad ~900ms.
  * - Floating mic bubble: tap par hi sunta hai, command milte hi band (battery bachao).
  * - Macro: pehle MacroStore mein trigger dhoondhta hai, phir parser chalata hai.
+ * - Battery: number overlay band ho to onAccessibilityEvent mein turant return.
  * - Lifecycle: onUnbind/onDestroy par engine, overlay aur bubble poori tarah cleanup.
  */
 class VaaniAccessibilityService : AccessibilityService() {
@@ -57,10 +66,10 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Number overlay band ho to koi processing nahi — battery bachao.
+        if (!::overlayManager.isInitialized || !overlayManager.isShowing()) return
         // Screen badle aur number dikh rahe hon to badge naye screen par refresh karo.
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            ::overlayManager.isInitialized && overlayManager.isShowing()
-        ) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             try {
                 showNumbersInternal()
             } catch (e: Exception) {
@@ -164,7 +173,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         engine.startListening()
     }
 
-    // ---- Chain execution (smart delay ke saath) ----
+    // ---- Chain execution (smart delay + smart wait) ----
 
     private fun executeChain(commands: List<VoiceCommand>, onStep: (String) -> Unit) {
         var index = 0
@@ -175,18 +184,15 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
             val cmd = commands[index]
             index++
-            val result = try {
-                executeOne(cmd)
-            } catch (e: Exception) {
-                "त्रुटि: ${e.message}"
+            executeOneAsync(cmd) { result ->
+                postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
+                val delay = when (cmd) {
+                    is VoiceCommand.OpenApp -> 800L
+                    is VoiceCommand.ClickNumber, is VoiceCommand.ClickByText -> 900L
+                    else -> 600L
+                }
+                mainHandler.postDelayed({ runNext() }, delay)
             }
-            postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
-            val delay = when (cmd) {
-                is VoiceCommand.OpenApp -> 1600L
-                is VoiceCommand.ClickNumber, is VoiceCommand.ClickByText -> 900L
-                else -> 600L
-            }
-            mainHandler.postDelayed({ runNext() }, delay)
         }
         runNext()
     }
@@ -199,11 +205,59 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun executeOne(cmd: VoiceCommand): String = when (cmd) {
+    /** ClickByText/TypeText Smart Wait se, baaki sync. */
+    private fun executeOneAsync(cmd: VoiceCommand, done: (String) -> Unit) {
+        when (cmd) {
+            is VoiceCommand.ClickByText -> smartWaitForNode(
+                finder = { findClickableTextNode(cmd.text) }
+            ) { node ->
+                done(
+                    if (node != null && clickNode(node)) "\"${cmd.text}\" दबा दिया ✓"
+                    else "\"${cmd.text}\" नहीं मिला"
+                )
+            }
+            is VoiceCommand.TypeText -> smartWaitForNode(
+                finder = { findEditableNode() }
+            ) { node ->
+                done(typeInto(node, cmd))
+            }
+            else -> done(executeOneSync(cmd))
+        }
+    }
+
+    /** Har 250ms par dhoondo, max 3000ms; milte hi turant aage badho. */
+    private fun smartWaitForNode(
+        finder: () -> AccessibilityNodeInfo?,
+        done: (AccessibilityNodeInfo?) -> Unit
+    ) {
+        val start = SystemClock.uptimeMillis()
+        fun poll() {
+            val node = try {
+                finder()
+            } catch (e: Exception) {
+                null
+            }
+            if (node != null) {
+                done(node)
+                return
+            }
+            if (SystemClock.uptimeMillis() - start >= 3000) {
+                done(null)
+                return
+            }
+            mainHandler.postDelayed({ poll() }, 250)
+        }
+        poll()
+    }
+
+    private fun executeOneSync(cmd: VoiceCommand): String = when (cmd) {
         is VoiceCommand.OpenApp -> if (openApp(cmd.appName)) "खुल गया ✓" else "ऐप नहीं मिला: ${cmd.appName}"
         is VoiceCommand.ClickNumber -> if (clickNumber(cmd.number)) "नंबर ${cmd.number} दबा दिया ✓" else "नंबर ${cmd.number} नहीं मिला"
-        is VoiceCommand.ClickByText -> if (clickByText(cmd.text)) "\"${cmd.text}\" दबा दिया ✓" else "\"${cmd.text}\" नहीं मिला"
-        is VoiceCommand.TypeText -> if (typeText(cmd.text)) "लिख दिया ✓" else "लिखने की जगह नहीं मिली"
+        is VoiceCommand.ClickByText -> {
+            val node = findClickableTextNode(cmd.text)
+            if (node != null && clickNode(node)) "\"${cmd.text}\" दबा दिया ✓" else "\"${cmd.text}\" नहीं मिला"
+        }
+        is VoiceCommand.TypeText -> typeInto(findEditableNode(), cmd)
         is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
         VoiceCommand.ShowNumbers -> if (showNumbersInternal()) "नंबर दिख रहे हैं ✓" else "स्क्रीन पर क्लिक करने लायक कुछ नहीं मिला"
         VoiceCommand.HideNumbers -> {
@@ -221,7 +275,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         is VoiceCommand.Unknown -> "समझ नहीं आया"
     }
 
-    // ---- OpenApp ----
+    // ---- OpenApp (exact + phonetic fallback) ----
 
     private val hindiAppNames = mapOf(
         "यूट्यूब" to "youtube", "व्हाट्सएप" to "whatsapp", "वॉट्सऐप" to "whatsapp",
@@ -266,6 +320,18 @@ class VaaniAccessibilityService : AccessibilityService() {
                 bestPackage = info.activityInfo.packageName
             }
         }
+        if (bestPackage == null) {
+            // Phonetic fallback — cross-script: "कैलकुलेटर" ↔ "Calculator"
+            var bestSim = 0.72
+            for (info in apps) {
+                val label = info.loadLabel(packageManager).toString()
+                val sim = PhoneticNormalizer.similarity(query, label)
+                if (sim >= bestSim) {
+                    bestSim = sim
+                    bestPackage = info.activityInfo.packageName
+                }
+            }
+        }
         val pkg = bestPackage ?: return false
         val launchIntent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -277,7 +343,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    // ---- Numbers overlay ----
+    // ---- Numbers overlay (password field kabhi nahi) ----
 
     private fun collectClickableNodes(): List<AccessibilityNodeInfo> {
         val root = rootInActiveWindow ?: return emptyList()
@@ -290,7 +356,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { stack.add(it) }
             }
-            if (node.isClickable && node.isVisibleToUser) {
+            if (node.isClickable && node.isVisibleToUser && !node.isPassword) {
                 val bounds = Rect()
                 node.getBoundsInScreen(bounds)
                 if (bounds.width() > 0 && bounds.height() > 0 && seenBounds.add(bounds)) {
@@ -346,7 +412,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         return clicked
     }
 
-    // ---- Click by text (Hindi-English synonyms) ----
+    // ---- Click by text (synonyms + phonetic fallback) ----
 
     private val textSynonyms = mapOf(
         "सर्च" to listOf("search"), "search" to listOf("सर्च"),
@@ -372,8 +438,13 @@ class VaaniAccessibilityService : AccessibilityService() {
         "बंद" to listOf("close"), "close" to listOf("बंद")
     )
 
-    private fun clickByText(rawText: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+    /**
+     * Text wala clickable node dhoondo — pehle exact + synonyms,
+     * phir phonetic fallback (cross-script, matra-tolerant).
+     * Password field kabhi target nahi banta.
+     */
+    private fun findClickableTextNode(rawText: String): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
         val query = rawText.trim().lowercase()
         val candidates = LinkedHashSet<String>()
         candidates.add(query)
@@ -382,6 +453,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             if (values.any { it.equals(query, ignoreCase = true) }) candidates.add(key)
         }
 
+        // 1. Exact text search
         for (candidate in candidates) {
             val matches = try {
                 root.findAccessibilityNodeInfosByText(candidate)
@@ -389,53 +461,107 @@ class VaaniAccessibilityService : AccessibilityService() {
                 emptyList()
             }
             for (node in matches) {
+                if (node.isPassword) continue
                 val label = ((node.text?.toString() ?: "") + " " +
                     (node.contentDescription?.toString() ?: "")).lowercase()
                 if (label.contains(candidate.lowercase())) {
-                    if (clickNode(node)) return true
+                    clickableAncestor(node)?.let { return it }
                 }
             }
         }
-        // Fallback: poora tree ghumo, text/description mein candidate dhoondo.
+
+        // 2. Full-tree exact contains — ek baar tree ghumo, list banao.
         val stack = ArrayDeque<AccessibilityNodeInfo>()
         stack.add(root)
+        val allNodes = ArrayList<AccessibilityNodeInfo>()
         while (stack.isNotEmpty()) {
             val node = stack.removeLast()
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { stack.add(it) }
             }
+            if (!node.isPassword) allNodes.add(node)
+        }
+        for (node in allNodes) {
             val label = ((node.text?.toString() ?: "") + " " +
                 (node.contentDescription?.toString() ?: "")).lowercase()
             if (candidates.any { label.contains(it.lowercase()) }) {
-                if (clickNode(node)) return true
+                clickableAncestor(node)?.let { return it }
             }
         }
-        return false
-    }
 
-    // ---- Type / Scroll ----
-
-    private fun typeText(text: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: findFirstEditable(root)
-            ?: return false
-        val args = Bundle().apply {
-            putCharSequence(
-                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text
-            )
+        // 3. Phonetic fallback — node ke har shabd aur poore label se compare.
+        var bestNode: AccessibilityNodeInfo? = null
+        var bestScore = 0.72
+        for (node in allNodes) {
+            val label = ((node.text?.toString() ?: "") + " " +
+                (node.contentDescription?.toString() ?: "")).trim()
+            if (label.isEmpty()) continue
+            val words = label.split(Regex("\\s+"))
+            for (word in words + label) {
+                for (candidate in candidates) {
+                    val score = PhoneticNormalizer.similarity(word, candidate)
+                    if (score >= bestScore) {
+                        val clickable = clickableAncestor(node)
+                        if (clickable != null) {
+                            bestScore = score
+                            bestNode = clickable
+                        }
+                    }
+                }
+            }
         }
-        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        return bestNode
     }
 
-    private fun findFirstEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isEditable) return node
+    // ---- Rock-solid TypeText ----
+
+    private fun findEditableNode(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let {
+            if (!it.isPassword) return it
+        }
+        return findFirstEditableVisible(root)
+    }
+
+    private fun findFirstEditableVisible(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable && node.isVisibleToUser && !node.isPassword) return node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            findFirstEditable(child)?.let { return it }
+            findFirstEditableVisible(child)?.let { return it }
         }
         return null
     }
+
+    private fun typeInto(node: AccessibilityNodeInfo?, cmd: VoiceCommand.TypeText): String {
+        if (node == null) return "लिखने की जगह नहीं मिली"
+        if (node.isPassword) return "पासवर्ड फील्ड में टाइप नहीं करता"
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!node.isFocused) {
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, cmd.text
+            )
+        }
+        var ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!ok) {
+            // Clipboard + paste fallback
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("vaanisetu", cmd.text))
+            ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        }
+        if (!ok) return "लिख नहीं पाया"
+        if (cmd.submitAfterType && Build.VERSION.SDK_INT >= 30) {
+            node.performAction(
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+            )
+            return "लिखकर सर्च सबमिट किया ✓"
+        }
+        return "लिख दिया ✓"
+    }
+
+    // ---- Scroll ----
 
     private fun scroll(direction: ScrollDirection): Boolean {
         val root = rootInActiveWindow ?: return false

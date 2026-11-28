@@ -1,11 +1,14 @@
 package com.aaqib.vaanisetu.parser
 
 /**
- * Hindi (Devanagari) + Roman Hinglish voice command parser.
+ * Hindi (Devanagari) + Roman Hinglish voice command parser — root-word wala.
  *
- * - "और / फिर / उसके बाद / aur / fir / phir" se multi-step chain todta hai.
+ * - "और / फिर / उसके बाद / aur / fir / phir / खोलकर" se multi-step chain todta hai.
+ * - Root aur uske roop: "खोल/खोलो/खोलें/खोलिए/खोल दो", "दबा/दबाओ/क्लिक/टैप",
+ *   "लिख/लिखो/टाइप" — exact ya phonetic ~72%+ par match.
  * - Number 1-15: Hindi shabd (एक..पंद्रह), English shabd (one..fifteen),
  *   aur ank (1..15, १..१५) — teeno samajhta hai.
+ * - "सर्च करो X" / "X लिखकर सर्च करो" → TypeText(text, submitAfterType = true).
  * - Koi third-party library nahi, sirf Kotlin stdlib + regex.
  */
 object HindiCommandParser {
@@ -29,6 +32,29 @@ object HindiCommandParser {
         "fourteen" to 14, "fifteen" to 15
     )
 
+    /** Root-word sets — roop alag ho to bhi root se pehchan. */
+    private val openRoots = setOf(
+        "खोल", "खोलो", "खोलें", "खोलिए", "खोल दो",
+        "चला", "चलाओ", "khol", "kholo", "open", "launch"
+    )
+    private val clickRoots = setOf(
+        "दबा", "दबाओ", "दबाएं", "दबाइए", "दबा दो",
+        "क्लिक", "टैप", "daba", "dabao", "click", "tap", "press"
+    )
+    private val typeRoots = setOf(
+        "लिख", "लिखो", "लिखें", "लिखिए", "लिख दो",
+        "टाइप", "likh", "likho", "type", "write"
+    )
+
+    /** Click target se hatane wale filler shabd. */
+    private val clickFillers = setOf("करो", "karo", "पर", "par", "को", "ko")
+
+    /** Number chhipane wale shabd — "नंबर/number" ke saath aane par HideNumbers. */
+    private val hideWords = listOf(
+        "छुपाओ", "छिपाओ", "छुप आओ", "हटाओ", "हटा दो", "बंद", "ऑफ",
+        "साफ", "क्लियर", "hide", "clear", "remove", "off"
+    )
+
     /** Akele bole jaane par bhi app samjha jaane wala naam. */
     private val knownAppWords = setOf(
         "यूट्यूब", "youtube", "व्हाट्सएप", "whatsapp", "गूगल", "google",
@@ -38,15 +64,9 @@ object HindiCommandParser {
         "इंस्टाग्राम", "instagram", "फेसबुक", "facebook", "टेलीग्राम", "telegram"
     )
 
-    /** Number chhipane wale shabd — "नंबर/number" ke saath aane par HideNumbers. */
-    private val hideWords = listOf(
-        "छुपाओ", "छिपाओ", "छुप आओ", "हटाओ", "हटा दो", "बंद", "ऑफ",
-        "साफ", "क्लियर", "hide", "clear", "remove", "off"
-    )
-
     /** Chain todne wala pattern — shabd ke beech mein hi mile to hi tode. */
     private val chainSeparator = Regex(
-        "(?<![\\p{L}0-9])(?:उसके\\s+बाद|और|फिर|aur|phir|fir)(?![\\p{L}0-9])",
+        "(?<![\\p{L}0-9])(?:उसके\\s+बाद|और|फिर|aur|phir|fir|खोल\\s*कर|khol\\s*kar)(?![\\p{L}0-9])",
         RegexOption.IGNORE_CASE
     )
 
@@ -60,17 +80,35 @@ object HindiCommandParser {
             .map { parseSingle(it) }
     }
 
+    /** Ek token root-set se milta hai ya nahi (exact ya phonetic ~72%+). */
+    private fun matchesRoot(token: String, roots: Set<String>): Boolean {
+        val t = token.lowercase()
+        if (t in roots) return true
+        return roots.any { PhoneticNormalizer.similarity(t, it) >= 0.72 }
+    }
+
+    /** "खोल दो" / "दबा दो" / "लिख दो" ko unke root roop mein lao. */
+    private fun normalizeDoSuffix(text: String): String {
+        var result = text
+        result = result.replace(
+            Regex("(?<![\\p{L}])(खोल|दबा|लिख)\\s+दो(?![\\p{L}])"), "$1"
+        )
+        result = result.replace(
+            Regex("(?i)(?<![\\p{L}])(khol|daba|likh)\\s+do(?![\\p{L}])"), "$1"
+        )
+        return result
+    }
+
     /** Ek step ko command mein badlo. */
     fun parseSingle(segment: String): VoiceCommand {
-        val text = segment.trim().replace(Regex("\\s+"), " ")
+        var text = segment.trim().replace(Regex("\\s+"), " ")
+        text = normalizeDoSuffix(text)
         val lower = text.lowercase()
 
         // 1. Number overlay dikhao / chhipao
         if (Regex("(?i)(show\\s+numbers?|numbers?\\s+show|(नंबर|number)\\s+(दिखा|dikha))").containsMatchIn(text)) {
             return VoiceCommand.ShowNumbers
         }
-        // Hide: "नंबर/number" ke saath inme se koi bhi shabd ho to chhipao
-        // ("नंबर बंद", "नंबर छुपाओ", "number clear", "नंबर हटा दो" ...).
         val hasNumberWord = lower.contains("नंबर") || lower.contains("number")
         if (hasNumberWord && hideWords.any { lower.contains(it) }) {
             return VoiceCommand.HideNumbers
@@ -96,34 +134,57 @@ object HindiCommandParser {
             return VoiceCommand.Scroll(ScrollDirection.UP)
         }
 
-        // 4. App kholo — verb pehle ya baad mein, dono
-        Regex("(?i)^(खोलो|open|चलाओ|chalao)\\s+(.+)$").find(text)?.let {
-            return VoiceCommand.OpenApp(it.groupValues[2].trim())
+        // 4. Search-submit: "X लिखकर सर्च करो" / "सर्च करो X"
+        Regex("(?i)^(.+?)\\s+(लिखकर|likhkar|टाइप\\s+करके|type\\s+karke)\\s+(सर्च|search)(\\s+(करो|karo))?$")
+            .find(text)?.let {
+                val query = it.groupValues[1].trim()
+                if (query.isNotEmpty()) {
+                    return VoiceCommand.TypeText(query, submitAfterType = true)
+                }
+            }
+        Regex("(?i)^(सर्च|search)\\s+(करो|karo)\\s+(.+)$").find(text)?.let {
+            return VoiceCommand.TypeText(it.groupValues[3].trim(), submitAfterType = true)
         }
-        Regex("(?i)^(.+?)\\s+(खोलो|khol[oau]|open|चलाओ|chalao)$").find(text)?.let {
-            return VoiceCommand.OpenApp(it.groupValues[1].trim())
+        if (lower == "सर्च करो" || lower == "search karo") {
+            return VoiceCommand.ClickByText("सर्च")
+        }
+        Regex("(?i)^(सर्च|search)\\s+(.+)$").find(text)?.let {
+            val rest = it.groupValues[2].trim()
+            val restTokens = rest.split(" ")
+            if (restTokens.none { token -> matchesRoot(token, clickRoots) }) {
+                return VoiceCommand.TypeText(rest, submitAfterType = true)
+            }
         }
 
-        // 5. Type / likho
-        Regex("(?i)^(लिखो|likho|टाइप\\s+करो|type\\s+करो|type)\\s+(.+)$").find(text)?.let {
-            return VoiceCommand.TypeText(it.groupValues[2].trim())
+        val tokens = text.split(" ").filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return VoiceCommand.Unknown(text)
+
+        // 5. Open — root pehle ya aakhir mein
+        if (matchesRoot(tokens.first(), openRoots) && tokens.size > 1) {
+            return VoiceCommand.OpenApp(tokens.drop(1).joinToString(" "))
+        }
+        if (tokens.size > 1 && matchesRoot(tokens.last(), openRoots)) {
+            return VoiceCommand.OpenApp(tokens.dropLast(1).joinToString(" "))
         }
 
-        // 6. Number dabao (1-15)
-        if (Regex("(?i)(दबाओ|dabao|press|click)").containsMatchIn(text)) {
+        // 6. Type — root pehle ya aakhir mein
+        if (matchesRoot(tokens.first(), typeRoots) && tokens.size > 1) {
+            return VoiceCommand.TypeText(tokens.drop(1).joinToString(" "))
+        }
+        if (tokens.size > 1 && matchesRoot(tokens.last(), typeRoots)) {
+            return VoiceCommand.TypeText(tokens.dropLast(1).joinToString(" "))
+        }
+
+        // 7. Click — kahin bhi click root mile
+        if (tokens.any { matchesRoot(it, clickRoots) }) {
             extractNumber(text)?.let { number ->
                 if (number in 1..15) return VoiceCommand.ClickNumber(number)
             }
-        }
-
-        // 7. Text dabao / par click karo
-        Regex("(?i)^(.+?)\\s+(दबाओ|dabao|press|पर\\s+क्लिक\\s+करो|par\\s+click\\s+karo|क्लिक\\s+करो|click\\s+karo|पर\\s+टैप\\s+करो)$")
-            .find(text)?.let {
-                val target = it.groupValues[1].trim()
-                if (target.isNotEmpty()) return VoiceCommand.ClickByText(target)
-            }
-        Regex("(?i)^(क्लिक\\s+करो|click\\s+karo|टैप\\s+करो|tap\\s+karo)\\s+(.+)$").find(text)?.let {
-            return VoiceCommand.ClickByText(it.groupValues[2].trim())
+            val target = tokens
+                .filter { !matchesRoot(it, clickRoots) && it.lowercase() !in clickFillers }
+                .joinToString(" ")
+                .trim()
+            if (target.isNotEmpty()) return VoiceCommand.ClickByText(target)
         }
 
         // 8. Akele bola gaya mashhoor app naam

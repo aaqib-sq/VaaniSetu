@@ -9,7 +9,11 @@ sealed class VoiceCommand {
 
     data class ClickByText(val text: String) : VoiceCommand()
 
-    data class TypeText(val text: String) : VoiceCommand()
+    /**
+     * TypeText — submitAfterType = true ho to likhne ke baad IME Enter
+     * se submit bhi karo (jaise "सर्च करो X" mein).
+     */
+    data class TypeText(val text: String, val submitAfterType: Boolean = false) : VoiceCommand()
 
     data class Scroll(val direction: ScrollDirection) : VoiceCommand()
 
@@ -28,7 +32,7 @@ sealed class VoiceCommand {
         is OpenApp -> "ऐप खोलो: $appName"
         is ClickNumber -> "नंबर $number दबाओ"
         is ClickByText -> "\"$text\" दबाओ"
-        is TypeText -> "लिखो: $text"
+        is TypeText -> if (submitAfterType) "लिखकर सर्च करो: $text" else "लिखो: $text"
         is Scroll -> if (direction == ScrollDirection.DOWN) {
             "नीचे स्क्रॉल करो"
         } else {

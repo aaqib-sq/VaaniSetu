@@ -26,10 +26,15 @@ android {
 
     buildTypes {
         debug {
+            // Stable keystore na mile to build FAIL karo — default debug key
+            // se chup-chaap sign karke galat-signature APK kabhi mat banao.
             val keystoreFile = rootProject.file(System.getenv("VAANISETU_KEYSTORE_PATH") ?: "app/vaanisetu-debug.keystore")
-            if (keystoreFile.exists()) {
-                signingConfig = signingConfigs.getByName("ciDebug")
+            if (!keystoreFile.exists()) {
+                throw org.gradle.api.GradleException(
+                    "Stable debug keystore nahi mila: $keystoreFile — CI Decode step ya secret check karo."
+                )
             }
+            signingConfig = signingConfigs.getByName("ciDebug")
         }
         release {
             isMinifyEnabled = false

@@ -1,6 +1,7 @@
 package com.aaqib.vaanisetu.macro
 
 import android.content.Context
+import com.aaqib.vaanisetu.parser.PhoneticNormalizer
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,18 +58,43 @@ object MacroStore {
         persist(context, loadAll(context).filter { it.id != id })
     }
 
-    /** Boli hui line mein trigger phrase mile to macro wapas do. */
+    /**
+     * Boli hui line mein trigger phrase mile to macro wapas do.
+     * Pehle exact, phir exact-contains, phir phonetic key contains,
+     * phir cross-script + matra-tolerant similarity (~72%+).
+     * Isse Devanagari mein save macro Hinglish bolne par (ya ulta) bhi milta hai.
+     */
     fun findByTrigger(context: Context, spoken: String): Macro? {
         val normalizedSpoken = spoken.trim().lowercase()
         if (normalizedSpoken.isEmpty()) return null
-        for (macro in loadAll(context)) {
+        val macros = loadAll(context)
+        // 1. Exact match
+        for (macro in macros) {
             val trigger = macro.triggerPhrase.trim().lowercase()
-            if (trigger.isEmpty()) continue
-            if (normalizedSpoken == trigger || normalizedSpoken.contains(trigger)) {
-                return macro
+            if (trigger.isNotEmpty() && normalizedSpoken == trigger) return macro
+        }
+        // 2. Exact contains
+        for (macro in macros) {
+            val trigger = macro.triggerPhrase.trim().lowercase()
+            if (trigger.isNotEmpty() && normalizedSpoken.contains(trigger)) return macro
+        }
+        // 3. Phonetic key contains (cross-script: "मॉर्निंग न्यूज़" ↔ "morning news")
+        val spokenKey = PhoneticNormalizer.phoneticKey(normalizedSpoken)
+        for (macro in macros) {
+            val triggerKey = PhoneticNormalizer.phoneticKey(macro.triggerPhrase)
+            if (triggerKey.isNotEmpty() && spokenKey.contains(triggerKey)) return macro
+        }
+        // 4. Best phonetic similarity — matra/akshar ki chhoti galti bhi chalegi
+        var best: Macro? = null
+        var bestScore = 0.72
+        for (macro in macros) {
+            val score = PhoneticNormalizer.similarity(normalizedSpoken, macro.triggerPhrase)
+            if (score >= bestScore) {
+                bestScore = score
+                best = macro
             }
         }
-        return null
+        return best
     }
 
     private fun persist(context: Context, macros: List<Macro>) {
