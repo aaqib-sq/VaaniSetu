@@ -15,8 +15,11 @@ import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import com.aaqib.vaanisetu.macro.MacroStore
+import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.ScrollDirection
 import com.aaqib.vaanisetu.parser.VoiceCommand
+import com.aaqib.vaanisetu.voice.HindiSpeechEngine
 
 /**
  * VaaniSetu ka AccessibilityService — voice command ko screen action mein badalta hai.
@@ -26,18 +29,31 @@ import com.aaqib.vaanisetu.parser.VoiceCommand
  * - ClickNumber / ClickByText: node par click (pehle ACTION_CLICK, na ho to gesture tap).
  * - TypeText, Scroll, Back, Home.
  * - Multi-step chain: har step ke baad smart delay (App ~1600ms, click ~900ms).
+ * - Floating mic bubble: tap par hi sunta hai, command milte hi band (battery bachao).
+ * - Macro: pehle MacroStore mein trigger dhoondhta hai, phir parser chalata hai.
+ * - Lifecycle: onUnbind/onDestroy par engine, overlay aur bubble poori tarah cleanup.
  */
 class VaaniAccessibilityService : AccessibilityService() {
 
     private lateinit var mainHandler: Handler
     private lateinit var overlayManager: OverlayManager
+    private var floatingMicManager: FloatingMicManager? = null
+    private var speechEngine: HindiSpeechEngine? = null
     private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         mainHandler = Handler(Looper.getMainLooper())
         overlayManager = OverlayManager(this)
+        floatingMicManager = FloatingMicManager(
+            service = this,
+            onMicTap = { startBubbleListening() },
+            onCloseNumbersTap = { hideNumbers() }
+        )
         instance = this
+        if (isBubbleEnabled(this)) {
+            floatingMicManager?.show()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -55,11 +71,97 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        cleanup()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
-        if (::overlayManager.isInitialized) overlayManager.hideNumbers()
+        cleanup()
+        super.onDestroy()
+    }
+
+    /** Engine, overlay aur bubble — teeno ko poori tarah band karo. */
+    private fun cleanup() {
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacksAndMessages(null)
+        }
+        try {
+            speechEngine?.destroy()
+        } catch (e: Exception) {
+            // Destroy mein bhi kuch bigde to app nahi girni chahiye.
+        }
+        speechEngine = null
+        if (::overlayManager.isInitialized) {
+            try {
+                overlayManager.hideNumbers()
+            } catch (e: Exception) {
+                // Ignore karo.
+            }
+        }
+        try {
+            floatingMicManager?.hide()
+        } catch (e: Exception) {
+            // Ignore karo.
+        }
+        floatingMicManager = null
         numberedNodes = emptyList()
         if (instance == this) instance = null
-        super.onDestroy()
+    }
+
+    // ---- Spoken text entry point (MainActivity + floating bubble, dono) ----
+
+    private fun handleSpokenTextInternal(text: String, onStep: (String) -> Unit) {
+        val macro = MacroStore.findByTrigger(this, text)
+        val commands = if (macro != null) {
+            postStep(onStep, "मैक्रो चला: ${macro.triggerPhrase} ✓")
+            HindiCommandParser.parseChain(macro.commandChain)
+        } else {
+            HindiCommandParser.parseChain(text)
+        }
+        if (commands.isEmpty()) {
+            postStep(onStep, "कोई कमांड समझ नहीं आया।")
+            return
+        }
+        executeChain(commands, onStep)
+    }
+
+    // ---- Floating mic bubble ----
+
+    private fun ensureEngine(): HindiSpeechEngine {
+        speechEngine?.let { return it }
+        val engine = HindiSpeechEngine(
+            context = this,
+            onListeningChanged = { listening ->
+                floatingMicManager?.setListening(listening)
+            },
+            onStatusText = { },
+            onPartialText = { },
+            onFinalResults = { results ->
+                val text = results.firstOrNull().orEmpty()
+                if (text.isNotBlank()) {
+                    handleSpokenTextInternal(text, onStepLog ?: {})
+                }
+            },
+            onErrorText = { errorMsg ->
+                if (::mainHandler.isInitialized) {
+                    mainHandler.post {
+                        onStepLog?.invoke("सुनने में त्रुटि: $errorMsg")
+                    }
+                }
+            }
+        )
+        speechEngine = engine
+        return engine
+    }
+
+    private fun startBubbleListening() {
+        val engine = ensureEngine()
+        if (engine.isCurrentlyListening()) {
+            engine.stopListening()
+            return
+        }
+        engine.startListening()
     }
 
     // ---- Chain execution (smart delay ke saath) ----
@@ -90,7 +192,11 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     private fun postStep(onStep: (String) -> Unit, text: String) {
-        mainHandler.post { onStep(text) }
+        if (::mainHandler.isInitialized) {
+            mainHandler.post { onStep(text) }
+        } else {
+            onStep(text)
+        }
     }
 
     private fun executeOne(cmd: VoiceCommand): String = when (cmd) {
@@ -101,8 +207,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
         VoiceCommand.ShowNumbers -> if (showNumbersInternal()) "नंबर दिख रहे हैं ✓" else "स्क्रीन पर क्लिक करने लायक कुछ नहीं मिला"
         VoiceCommand.HideNumbers -> {
-            overlayManager.hideNumbers()
-            numberedNodes = emptyList()
+            hideNumbers()
             "नंबर छिपा दिए ✓"
         }
         VoiceCommand.NavigateBack -> {
@@ -214,7 +319,21 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (nodes.isEmpty()) return false
         numberedNodes = nodes
         overlayManager.showNumbers(nodes)
+        refreshCloseButton()
         return true
+    }
+
+    private fun hideNumbers() {
+        if (::overlayManager.isInitialized) overlayManager.hideNumbers()
+        numberedNodes = emptyList()
+        refreshCloseButton()
+    }
+
+    /** Bubble ke paas "✕" tabhi dikhao jab number overlay dikh raha ho. */
+    private fun refreshCloseButton() {
+        floatingMicManager?.setNumbersVisible(
+            ::overlayManager.isInitialized && overlayManager.isShowing()
+        )
     }
 
     private fun clickNumber(number: Int): Boolean {
@@ -223,8 +342,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         val node = numberedNodes.getOrNull(number - 1) ?: return false
         val clicked = clickNode(node)
-        overlayManager.hideNumbers()
-        numberedNodes = emptyList()
+        hideNumbers()
         return clicked
     }
 
@@ -369,8 +487,13 @@ class VaaniAccessibilityService : AccessibilityService() {
     companion object {
         private var instance: VaaniAccessibilityService? = null
 
+        /** MainActivity step log ke liye — onResume mein set, onPause mein null. */
+        var onStepLog: ((String) -> Unit)? = null
+
         private const val SERVICE_ID =
             "com.aaqib.vaanisetu/.accessibility.VaaniAccessibilityService"
+        private const val PREFS_NAME = "vaanisetu_prefs"
+        private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
 
         /** Service system mein enabled hai ya nahi (Settings wala sach). */
         fun isEnabled(context: Context): Boolean {
@@ -381,7 +504,35 @@ class VaaniAccessibilityService : AccessibilityService() {
             ).any { it.id == SERVICE_ID }
         }
 
-        /** MainActivity se chain chalao — service band ho to log mein bata do. */
+        /** Floating bubble on/off — choice save hoti hai, service restart par bhi. */
+        fun isBubbleEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_BUBBLE_ENABLED, false)
+        }
+
+        fun setBubbleEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_BUBBLE_ENABLED, enabled)
+                .apply()
+            val service = instance
+            if (service != null) {
+                if (enabled) service.floatingMicManager?.show()
+                else service.floatingMicManager?.hide()
+            }
+        }
+
+        /** Boli hui line chalao — pehle macro, phir parser. */
+        fun handleSpokenText(text: String, onStep: (String) -> Unit) {
+            val service = instance
+            if (service == null) {
+                onStep("Accessibility सेवा चालू नहीं है — पहले नीचे बटन से चालू करें।")
+                return
+            }
+            service.handleSpokenTextInternal(text, onStep)
+        }
+
+        /** Pehle se parse ki hui chain chalao (jaise macro test). */
         fun runChain(commands: List<VoiceCommand>, onStep: (String) -> Unit) {
             val service = instance
             if (service == null) {

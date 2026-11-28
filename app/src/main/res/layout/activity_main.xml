@@ -64,6 +64,13 @@
             android:text="Accessibility चालू करें" />
 
         <Button
+            android:id="@+id/btnBubbleToggle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="फ्लोटिंग माइक: बंद (चालू करने के लिए दबाएं)" />
+
+        <Button
             android:id="@+id/btnListen"
             android:layout_width="match_parent"
             android:layout_height="64dp"
@@ -140,6 +147,46 @@
             android:text="—"
             android:textColor="#222222"
             android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="कस्टम मैक्रो (अपनी कमांड बनाएं):"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etMacroTrigger"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="मैक्रो नाम, जैसे: मॉर्निंग न्यूज़"
+            android:inputType="text"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/etMacroCommand"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:hint="कमांड, जैसे: यूट्यूब खोलो फिर सर्च दबाओ"
+            android:inputType="text"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnAddMacro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="मैक्रो जोड़ें" />
+
+        <LinearLayout
+            android:id="@+id/llMacroList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
 
     </LinearLayout>
 

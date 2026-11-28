@@ -38,6 +38,12 @@ object HindiCommandParser {
         "इंस्टाग्राम", "instagram", "फेसबुक", "facebook", "टेलीग्राम", "telegram"
     )
 
+    /** Number chhipane wale shabd — "नंबर/number" ke saath aane par HideNumbers. */
+    private val hideWords = listOf(
+        "छुपाओ", "छिपाओ", "छुप आओ", "हटाओ", "हटा दो", "बंद", "ऑफ",
+        "साफ", "क्लियर", "hide", "clear", "remove", "off"
+    )
+
     /** Chain todne wala pattern — shabd ke beech mein hi mile to hi tode. */
     private val chainSeparator = Regex(
         "(?<![\\p{L}0-9])(?:उसके\\s+बाद|और|फिर|aur|phir|fir)(?![\\p{L}0-9])",
@@ -63,7 +69,10 @@ object HindiCommandParser {
         if (Regex("(?i)(show\\s+numbers?|numbers?\\s+show|(नंबर|number)\\s+(दिखा|dikha))").containsMatchIn(text)) {
             return VoiceCommand.ShowNumbers
         }
-        if (Regex("(?i)(hide\\s+numbers?|numbers?\\s+hide|(नंबर|number)\\s+(छिपा|chhupa|हटाओ|hatao))").containsMatchIn(text)) {
+        // Hide: "नंबर/number" ke saath inme se koi bhi shabd ho to chhipao
+        // ("नंबर बंद", "नंबर छुपाओ", "number clear", "नंबर हटा दो" ...).
+        val hasNumberWord = lower.contains("नंबर") || lower.contains("number")
+        if (hasNumberWord && hideWords.any { lower.contains(it) }) {
             return VoiceCommand.HideNumbers
         }
 
