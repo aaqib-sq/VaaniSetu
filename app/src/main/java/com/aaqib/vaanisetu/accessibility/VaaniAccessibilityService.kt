@@ -1,0 +1,394 @@
+package com.aaqib.vaanisetu.accessibility
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import com.aaqib.vaanisetu.parser.ScrollDirection
+import com.aaqib.vaanisetu.parser.VoiceCommand
+
+/**
+ * VaaniSetu ka AccessibilityService — voice command ko screen action mein badalta hai.
+ *
+ * - OpenApp: launcher apps mein Hindi/English naam se dhoondh kar kholta hai.
+ * - ShowNumbers: clickable nodes par number badge dikhata hai.
+ * - ClickNumber / ClickByText: node par click (pehle ACTION_CLICK, na ho to gesture tap).
+ * - TypeText, Scroll, Back, Home.
+ * - Multi-step chain: har step ke baad smart delay (App ~1600ms, click ~900ms).
+ */
+class VaaniAccessibilityService : AccessibilityService() {
+
+    private lateinit var mainHandler: Handler
+    private lateinit var overlayManager: OverlayManager
+    private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        mainHandler = Handler(Looper.getMainLooper())
+        overlayManager = OverlayManager(this)
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Screen badle aur number dikh rahe hon to badge naye screen par refresh karo.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            ::overlayManager.isInitialized && overlayManager.isShowing()
+        ) {
+            try {
+                showNumbersInternal()
+            } catch (e: Exception) {
+                // Refresh fail ho to purane badge hi rehne do.
+            }
+        }
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        if (::overlayManager.isInitialized) overlayManager.hideNumbers()
+        numberedNodes = emptyList()
+        if (instance == this) instance = null
+        super.onDestroy()
+    }
+
+    // ---- Chain execution (smart delay ke saath) ----
+
+    private fun executeChain(commands: List<VoiceCommand>, onStep: (String) -> Unit) {
+        var index = 0
+        fun runNext() {
+            if (index >= commands.size) {
+                postStep(onStep, "सभी स्टेप पूरे ✓")
+                return
+            }
+            val cmd = commands[index]
+            index++
+            val result = try {
+                executeOne(cmd)
+            } catch (e: Exception) {
+                "त्रुटि: ${e.message}"
+            }
+            postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
+            val delay = when (cmd) {
+                is VoiceCommand.OpenApp -> 1600L
+                is VoiceCommand.ClickNumber, is VoiceCommand.ClickByText -> 900L
+                else -> 600L
+            }
+            mainHandler.postDelayed({ runNext() }, delay)
+        }
+        runNext()
+    }
+
+    private fun postStep(onStep: (String) -> Unit, text: String) {
+        mainHandler.post { onStep(text) }
+    }
+
+    private fun executeOne(cmd: VoiceCommand): String = when (cmd) {
+        is VoiceCommand.OpenApp -> if (openApp(cmd.appName)) "खुल गया ✓" else "ऐप नहीं मिला: ${cmd.appName}"
+        is VoiceCommand.ClickNumber -> if (clickNumber(cmd.number)) "नंबर ${cmd.number} दबा दिया ✓" else "नंबर ${cmd.number} नहीं मिला"
+        is VoiceCommand.ClickByText -> if (clickByText(cmd.text)) "\"${cmd.text}\" दबा दिया ✓" else "\"${cmd.text}\" नहीं मिला"
+        is VoiceCommand.TypeText -> if (typeText(cmd.text)) "लिख दिया ✓" else "लिखने की जगह नहीं मिली"
+        is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
+        VoiceCommand.ShowNumbers -> if (showNumbersInternal()) "नंबर दिख रहे हैं ✓" else "स्क्रीन पर क्लिक करने लायक कुछ नहीं मिला"
+        VoiceCommand.HideNumbers -> {
+            overlayManager.hideNumbers()
+            numberedNodes = emptyList()
+            "नंबर छिपा दिए ✓"
+        }
+        VoiceCommand.NavigateBack -> {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            "वापस गए ✓"
+        }
+        VoiceCommand.GoHome -> {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            "होम पर गए ✓"
+        }
+        is VoiceCommand.Unknown -> "समझ नहीं आया"
+    }
+
+    // ---- OpenApp ----
+
+    private val hindiAppNames = mapOf(
+        "यूट्यूब" to "youtube", "व्हाट्सएप" to "whatsapp", "वॉट्सऐप" to "whatsapp",
+        "गूगल" to "google", "क्रोम" to "chrome", "सेटिंग्स" to "settings",
+        "कैमरा" to "camera", "गैलरी" to "gallery", "मैसेज" to "messages",
+        "फोन" to "phone", "मैप्स" to "maps", "जीमेल" to "gmail",
+        "प्ले स्टोर" to "play store", "इंस्टाग्राम" to "instagram",
+        "फेसबुक" to "facebook", "टेलीग्राम" to "telegram", "म्यूजिक" to "music"
+    )
+
+    private fun openApp(rawName: String): Boolean {
+        val spoken = rawName.trim().lowercase()
+        val query = hindiAppNames[spoken]
+            ?: hindiAppNames.entries.firstOrNull { spoken.contains(it.key) }?.value
+            ?: spoken
+        val compactQuery = query.replace(" ", "")
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.queryIntentActivities(
+                launcherIntent, PackageManager.ResolveInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(launcherIntent, 0)
+        }
+
+        var bestPackage: String? = null
+        var bestScore = -1
+        for (info in apps) {
+            val label = info.loadLabel(packageManager).toString().lowercase()
+            val pkg = info.activityInfo.packageName.lowercase()
+            val score = when {
+                label == query -> 100
+                label.contains(query) -> 80
+                query.contains(label) && label.length >= 3 -> 70
+                pkg.contains(compactQuery) -> 60
+                else -> -1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                bestPackage = info.activityInfo.packageName
+            }
+        }
+        val pkg = bestPackage ?: return false
+        val launchIntent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            startActivity(launchIntent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // ---- Numbers overlay ----
+
+    private fun collectClickableNodes(): List<AccessibilityNodeInfo> {
+        val root = rootInActiveWindow ?: return emptyList()
+        val found = ArrayList<AccessibilityNodeInfo>()
+        val seenBounds = HashSet<Rect>()
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val node = stack.removeLast()
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { stack.add(it) }
+            }
+            if (node.isClickable && node.isVisibleToUser) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+                if (bounds.width() > 0 && bounds.height() > 0 && seenBounds.add(bounds)) {
+                    found.add(node)
+                }
+            }
+        }
+        found.sortWith(compareBy({ it.boundsTop() }, { it.boundsLeft() }))
+        return found.take(40)
+    }
+
+    private fun AccessibilityNodeInfo.boundsTop(): Int {
+        val r = Rect()
+        getBoundsInScreen(r)
+        return r.top
+    }
+
+    private fun AccessibilityNodeInfo.boundsLeft(): Int {
+        val r = Rect()
+        getBoundsInScreen(r)
+        return r.left
+    }
+
+    private fun showNumbersInternal(): Boolean {
+        val nodes = collectClickableNodes()
+        if (nodes.isEmpty()) return false
+        numberedNodes = nodes
+        overlayManager.showNumbers(nodes)
+        return true
+    }
+
+    private fun clickNumber(number: Int): Boolean {
+        if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
+            if (!showNumbersInternal()) return false
+        }
+        val node = numberedNodes.getOrNull(number - 1) ?: return false
+        val clicked = clickNode(node)
+        overlayManager.hideNumbers()
+        numberedNodes = emptyList()
+        return clicked
+    }
+
+    // ---- Click by text (Hindi-English synonyms) ----
+
+    private val textSynonyms = mapOf(
+        "सर्च" to listOf("search"), "search" to listOf("सर्च"),
+        "भेजो" to listOf("send"), "send" to listOf("भेजो"),
+        "सेटिंग्स" to listOf("settings"), "settings" to listOf("सेटिंग्स"),
+        "वापस" to listOf("back"), "back" to listOf("वापस"),
+        "होम" to listOf("home"), "home" to listOf("होम"),
+        "प्ले" to listOf("play"), "play" to listOf("प्ले"),
+        "पॉज़" to listOf("pause"), "pause" to listOf("पॉज़"),
+        "सेव" to listOf("save"), "save" to listOf("सेव"),
+        "डिलीट" to listOf("delete"), "delete" to listOf("डिलीट"),
+        "शेयर" to listOf("share"), "share" to listOf("शेयर"),
+        "कॉल" to listOf("call"), "call" to listOf("कॉल"),
+        "मैसेज" to listOf("message"), "message" to listOf("मैसेज"),
+        "प्रोफाइल" to listOf("profile"), "profile" to listOf("प्रोफाइल"),
+        "लॉगिन" to listOf("login", "sign in"), "login" to listOf("लॉगिन"),
+        "ओके" to listOf("ok"), "ok" to listOf("ओके"),
+        "रद्द" to listOf("cancel"), "cancel" to listOf("रद्द"),
+        "अगला" to listOf("next"), "next" to listOf("अगला"),
+        "पिछला" to listOf("previous"), "previous" to listOf("पिछला"),
+        "डाउनलोड" to listOf("download"), "download" to listOf("डाउनलोड"),
+        "एडिट" to listOf("edit"), "edit" to listOf("एडिट"),
+        "बंद" to listOf("close"), "close" to listOf("बंद")
+    )
+
+    private fun clickByText(rawText: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val query = rawText.trim().lowercase()
+        val candidates = LinkedHashSet<String>()
+        candidates.add(query)
+        textSynonyms[query]?.let { candidates.addAll(it) }
+        for ((key, values) in textSynonyms) {
+            if (values.any { it.equals(query, ignoreCase = true) }) candidates.add(key)
+        }
+
+        for (candidate in candidates) {
+            val matches = try {
+                root.findAccessibilityNodeInfosByText(candidate)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            for (node in matches) {
+                val label = ((node.text?.toString() ?: "") + " " +
+                    (node.contentDescription?.toString() ?: "")).lowercase()
+                if (label.contains(candidate.lowercase())) {
+                    if (clickNode(node)) return true
+                }
+            }
+        }
+        // Fallback: poora tree ghumo, text/description mein candidate dhoondo.
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val node = stack.removeLast()
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { stack.add(it) }
+            }
+            val label = ((node.text?.toString() ?: "") + " " +
+                (node.contentDescription?.toString() ?: "")).lowercase()
+            if (candidates.any { label.contains(it.lowercase()) }) {
+                if (clickNode(node)) return true
+            }
+        }
+        return false
+    }
+
+    // ---- Type / Scroll ----
+
+    private fun typeText(text: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: findFirstEditable(root)
+            ?: return false
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text
+            )
+        }
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    private fun findFirstEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findFirstEditable(child)?.let { return it }
+        }
+        return null
+    }
+
+    private fun scroll(direction: ScrollDirection): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val target = findFirstScrollable(root) ?: return false
+        val action = if (direction == ScrollDirection.DOWN) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        return target.performAction(action)
+    }
+
+    private fun findFirstScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable && node.isVisibleToUser) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findFirstScrollable(child)?.let { return it }
+        }
+        return null
+    }
+
+    // ---- Click helpers ----
+
+    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
+        val clickable = clickableAncestor(node) ?: return false
+        if (clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        val bounds = Rect()
+        clickable.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return false
+        return tapAt(bounds.centerX().toFloat(), bounds.centerY().toFloat())
+    }
+
+    private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var current: AccessibilityNodeInfo? = node
+        while (current != null) {
+            if (current.isClickable) return current
+            current = current.parent
+        }
+        return null
+    }
+
+    private fun tapAt(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 80)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    companion object {
+        private var instance: VaaniAccessibilityService? = null
+
+        private const val SERVICE_ID =
+            "com.aaqib.vaanisetu/.accessibility.VaaniAccessibilityService"
+
+        /** Service system mein enabled hai ya nahi (Settings wala sach). */
+        fun isEnabled(context: Context): Boolean {
+            val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                as? AccessibilityManager ?: return false
+            return manager.getEnabledAccessibilityServiceList(
+                AccessibilityServiceInfo.FEEDBACK_GENERIC
+            ).any { it.id == SERVICE_ID }
+        }
+
+        /** MainActivity se chain chalao — service band ho to log mein bata do. */
+        fun runChain(commands: List<VoiceCommand>, onStep: (String) -> Unit) {
+            val service = instance
+            if (service == null) {
+                onStep("Accessibility सेवा चालू नहीं है — पहले नीचे बटन से चालू करें।")
+                return
+            }
+            service.executeChain(commands, onStep)
+        }
+    }
+}

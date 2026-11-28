@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">वाणीसेतु (VaaniSetu)</string>
+    <string name="accessibility_service_description">वाणीसेतु को हिंदी वॉइस कमांड से फोन चलाने के लिए स्क्रीन पढ़ने और बटन दबाने की अनुमति दें।</string>
 </resources>
