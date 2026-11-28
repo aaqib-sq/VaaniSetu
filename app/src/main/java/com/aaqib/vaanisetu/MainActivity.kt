@@ -42,6 +42,9 @@ class MainActivity : AppCompatActivity() {
     /** Dialog se Settings kholi ho to wapas aate hi mic auto-start karo. */
     private var autoStartAfterSettings = false
 
+    /** Permission-First Gate ka popup — ek waqt mein ek hi dikhe. */
+    private var permissionGateDialog: AlertDialog? = null
+
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -52,6 +55,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvListeningState.text = "स्थिति: माइक की अनुमति नहीं दी गई"
         }
+        // Mic mila to Accessibility gate, na mila to mic gate phir se.
+        checkPermissionGate()
     }
 
     /** Android 13+ notification अनुमति — na mile to bhi app waise hi chalegi. */
@@ -111,10 +116,7 @@ class MainActivity : AppCompatActivity() {
         refreshContinuousSwitch()
         refreshMacroList()
         requestNotificationPermissionIfNeeded()
-        // Tile/Shortcut se aaye ho aur Accessibility band hai to OK popup dikhao.
-        if (intent.getBooleanExtra("show_a11y_dialog", false)) {
-            btnListen.post { showAccessibilityPromptDialog() }
-        }
+        // Tile/Shortcut se aaye ho to OK popup onResume ke gate se dikhega.
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -175,6 +177,64 @@ class MainActivity : AppCompatActivity() {
                 appendStepLog("Accessibility चालू हो गई — सुनना शुरू ✓")
             }
         }
+        // Permission-First Gate — har baar khulne par check karo.
+        checkPermissionGate()
+    }
+
+    override fun onDestroy() {
+        permissionGateDialog?.dismiss()
+        permissionGateDialog = null
+        super.onDestroy()
+    }
+
+    /**
+     * Permission-First Gate — Mic ya Accessibility mein se koi bhi अनुमति
+     * na mile to main screen ke upar non-cancelable dark popup dikhao.
+     * Pehle mic ki अनुमति, phir Accessibility. Dono milte hi popup khud
+     * hat jata hai. "बंद करें" se user popup hata sakta hai (agla onResume
+     * phir check karega) — user kabhi atakega nahi.
+     */
+    private fun checkPermissionGate() {
+        val hasMic = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        val a11yEnabled = VaaniAccessibilityService.isEnabled(this)
+        // Dono अनुमतियां mil gayi — popup khud hat jaye, app khul jaye.
+        if (hasMic && a11yEnabled) {
+            permissionGateDialog?.dismiss()
+            permissionGateDialog = null
+            return
+        }
+        // Popup pehle se dikh raha ho to dobara mat banao.
+        if (permissionGateDialog?.isShowing == true) return
+        // Dark dialog theme — system light/dark se farq nahi padta.
+        val builder = AlertDialog.Builder(
+            this, android.R.style.Theme_Material_Dialog_Alert
+        ).setCancelable(false)
+        if (!hasMic) {
+            builder.setTitle("माइक की अनुमति दें")
+                .setMessage(
+                    "वाणीसेतु बोलकर फोन चलाता है — इसके लिए माइक की अनुमति चाहिए।"
+                )
+                .setPositiveButton("OK (अनुमति दें)") { _, _ ->
+                    permissionGateDialog = null
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+        } else {
+            builder.setTitle("वाणीसेतु चालू करें")
+                .setMessage("वाणीसेतु चालू करें — OK दबाकर Accessibility में अनुमति दें")
+                .setPositiveButton("OK (अनुमति दें)") { _, _ ->
+                    permissionGateDialog = null
+                    autoStartAfterSettings = true
+                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                }
+        }
+        builder.setNegativeButton("बंद करें") { _, _ ->
+            permissionGateDialog = null
+        }
+        permissionGateDialog = builder.show()
     }
 
     override fun onPause() {
