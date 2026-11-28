@@ -153,7 +153,7 @@ class VaaniAccessibilityService : AccessibilityService() {
     // ---- Accessibility Shortcut button (system-native) ----
 
     private fun registerAccessibilityButtonCallback() {
-        val callback = object : AccessibilityButtonController.AccessibilityButtonCallback {
+        val callback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
             override fun onClicked(controller: AccessibilityButtonController) {
                 toggleListening()
             }
