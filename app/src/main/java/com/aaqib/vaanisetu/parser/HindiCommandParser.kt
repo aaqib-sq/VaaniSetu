@@ -49,7 +49,7 @@ object HindiCommandParser {
     private val photoPhrases = setOf(
         "फोटो खींचो", "फोटो लो", "सेल्फी लो", "कैप्चर करो",
         "photo khicho", "photo lo", "selfie lo", "capture karo",
-        "क्लिक करो", "click karo", "फोटो क्लिक करो", "photo click karo"
+        "फोटो क्लिक करो", "photo click karo"
     )
 
     /** Media play phrases. */
@@ -153,13 +153,14 @@ object HindiCommandParser {
             return VoiceCommand.GoHome
         }
 
-        // 2a. Sunna band karo — continuous session turant band
+        // 2a. Sunna band karo — lachila: "सुनना/सुना/माइक/लिसनिंग" +
+        // "बंद/रोको/स्टॉप" aaye to hamesha StopListening, kabhi CloseApp nahi.
         // ("बंद करो" wale check se PEHLE, warna "माइक बंद करो" CloseApp ban jata)
-        if (lower in setOf(
-                "सुनना बंद करो", "माइक बंद करो", "स्टॉप लिसनिंग", "stop listening",
-                "सुनना बंद", "माइक बंद"
-            )
-        ) {
+        val hasListenWord = listOf("सुनना", "सुना", "माइक", "लिसनिंग", "listening")
+            .any { lower.contains(it) }
+        val hasStopWord = listOf("बंद", "रोको", "स्टॉप", "stop")
+            .any { lower.contains(it) }
+        if (hasListenWord && hasStopWord) {
             return VoiceCommand.StopListening
         }
 

@@ -13,13 +13,13 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.aaqib.vaanisetu.accessibility.VaaniAccessibilityService
 import com.aaqib.vaanisetu.macro.Macro
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
-import com.aaqib.vaanisetu.voice.HindiSpeechEngine
 import com.aaqib.vaanisetu.voice.OfflinePackChecker
 
 class MainActivity : AppCompatActivity() {
@@ -39,13 +39,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnAddMacro: Button
     private lateinit var llMacroList: LinearLayout
 
-    private lateinit var speechEngine: HindiSpeechEngine
+    /** Dialog se Settings kholi ho to wapas aate hi mic auto-start karo. */
+    private var autoStartAfterSettings = false
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            speechEngine.startListening()
+            if (VaaniAccessibilityService.isEnabled(this)) {
+                VaaniAccessibilityService.toggleListeningFromExternal()
+            }
         } else {
             tvListeningState.text = "स्थिति: माइक की अनुमति नहीं दी गई"
         }
@@ -75,36 +78,6 @@ class MainActivity : AppCompatActivity() {
         btnAddMacro = findViewById(R.id.btnAddMacro)
         llMacroList = findViewById(R.id.llMacroList)
 
-        speechEngine = HindiSpeechEngine(
-            context = this,
-            onListeningChanged = { listening ->
-                btnListen.text = if (listening) {
-                    "सुन रहा है... (रोकने के लिए दबाएं)"
-                } else {
-                    "माइक दबाकर बोलें (Tap-to-Listen)"
-                }
-            },
-            onStatusText = { status ->
-                tvListeningState.text = status
-            },
-            onPartialText = { partial ->
-                tvPartialResult.text = partial
-            },
-            onFinalResults = { results ->
-                val primary = results.firstOrNull().orEmpty()
-                val alternatives = if (results.size > 1) {
-                    "\n\nअन्य विकल्प:\n" + results.drop(1).joinToString("\n") { "• $it" }
-                } else {
-                    ""
-                }
-                tvFinalResult.text = primary + alternatives
-                runVoiceCommand(primary)
-            },
-            onErrorText = { errorMsg ->
-                tvFinalResult.text = errorMsg
-            }
-        )
-
         btnDownloadModel.setOnClickListener {
             val msg = OfflinePackChecker.triggerHindiDownloadOrOpenSettings(this)
             tvListeningState.text = msg
@@ -112,7 +85,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnAccessibility.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
         }
 
         swContinuous.setOnCheckedChangeListener { _, checked ->
@@ -154,20 +129,55 @@ class MainActivity : AppCompatActivity() {
         VaaniAccessibilityService.onStepLog = { step ->
             runOnUiThread { appendStepLog(step) }
         }
+        VaaniAccessibilityService.onServiceListeningChanged = { listening ->
+            runOnUiThread {
+                btnListen.text = if (listening) {
+                    "सुन रहा है... (रोकने के लिए दबाएं)"
+                } else {
+                    "माइक दबाकर बोलें (Tap-to-Listen)"
+                }
+                tvListeningState.text = if (listening) {
+                    "स्थिति: सुन रहा है..."
+                } else {
+                    "स्थिति: तैयार"
+                }
+            }
+        }
+        VaaniAccessibilityService.onServicePartialText = { partial ->
+            runOnUiThread { tvPartialResult.text = partial }
+        }
+        VaaniAccessibilityService.onServiceFinalText = { text ->
+            runOnUiThread { tvFinalResult.text = text }
+        }
         refreshPackStatus()
         refreshAccessibilityStatus()
         refreshContinuousSwitch()
         refreshMacroList()
+        btnListen.text = if (VaaniAccessibilityService.isListening()) {
+            "सुन रहा है... (रोकने के लिए दबाएं)"
+        } else {
+            "माइक दबाकर बोलें (Tap-to-Listen)"
+        }
+        // Settings se parmission dekar laute ho to mic apne aap shuru karo.
+        if (autoStartAfterSettings) {
+            autoStartAfterSettings = false
+            if (VaaniAccessibilityService.isEnabled(this) &&
+                ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            ) {
+                VaaniAccessibilityService.toggleListeningFromExternal()
+                appendStepLog("Accessibility चालू हो गई — सुनना शुरू ✓")
+            }
+        }
     }
 
     override fun onPause() {
         VaaniAccessibilityService.onStepLog = null
+        VaaniAccessibilityService.onServiceListeningChanged = null
+        VaaniAccessibilityService.onServicePartialText = null
+        VaaniAccessibilityService.onServiceFinalText = null
         super.onPause()
-    }
-
-    override fun onDestroy() {
-        speechEngine.destroy()
-        super.onDestroy()
     }
 
     private fun refreshPackStatus() {
@@ -208,20 +218,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- Voice command (MainActivity mic ya bubble, dono yahin aate hain) ----
-
-    /** Suna hua text → pehle macro, phir parser → AccessibilityService, log ke saath. */
-    private fun runVoiceCommand(spokenText: String) {
-        tvStepLog.text = ""
-        if (spokenText.isBlank()) {
-            appendStepLog("कोई कमांड सुनाई नहीं दिया।")
-            return
-        }
-        appendStepLog("सुना: $spokenText")
-        VaaniAccessibilityService.handleSpokenText(spokenText) { step ->
-            runOnUiThread { appendStepLog(step) }
-        }
-    }
+    // ---- Voice command (poore app mein ek hi mic engine — service wala) ----
 
     private fun appendStepLog(line: String) {
         tvStepLog.append("$line\n")
@@ -300,21 +297,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleListenClick() {
-        if (speechEngine.isCurrentlyListening()) {
-            speechEngine.stopListening()
+        if (!VaaniAccessibilityService.isEnabled(this)) {
+            showAccessibilityPromptDialog()
             return
         }
-
-        val hasPermission = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO
+        val hasMic = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-
-        if (hasPermission) {
-            tvPartialResult.text = "—"
-            speechEngine.startListening()
-        } else {
+        if (!hasMic) {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
         }
+        tvPartialResult.text = "—"
+        VaaniAccessibilityService.toggleListeningFromExternal()
+    }
+
+    /** Accessibility band ho to Voice Access jaisa saaf dialog dikhao. */
+    private fun showAccessibilityPromptDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("वाणीसेतु चालू करें")
+            .setMessage(
+                "वॉइस कमांड चलाने के लिए Accessibility चालू करना होगा। " +
+                    "OK दबाकर Accessibility में अनुमति दें।"
+            )
+            .setPositiveButton("OK") { _, _ ->
+                autoStartAfterSettings = true
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            }
+            .setNegativeButton("रद्द करें", null)
+            .show()
     }
 }

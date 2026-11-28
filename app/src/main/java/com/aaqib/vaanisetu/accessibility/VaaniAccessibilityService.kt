@@ -29,7 +29,6 @@ import android.speech.SpeechRecognizer
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import com.aaqib.vaanisetu.ShortcutTriggerActivity
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.HindiDictionary
@@ -77,6 +76,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private lateinit var mainHandler: Handler
     private lateinit var overlayManager: OverlayManager
+    private var feedbackPillManager: FeedbackPillManager? = null
     private var speechEngine: HindiSpeechEngine? = null
     private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
 
@@ -86,6 +86,15 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** Lagatar kitni baar sannata (NO_MATCH / SPEECH_TIMEOUT) aaya — 3 par auto-stop. */
     private var consecutiveNoMatchCount = 0
 
+    /** Lagatar kitni baar BUSY/CLIENT error aaya — 2 par auto-stop. */
+    private var consecutiveRecoverErrors = 0
+
+    /** Aakhri error recoverable tha (BUSY/CLIENT) — engine khud retry karega. */
+    private var lastErrorWasRecoverable = false
+
+    /** Aakhri step ka result — pill par dikhane ke liye. */
+    private var lastStepResult = ""
+
     private var accessibilityButtonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
     private var screenReceiverRegistered = false
 
@@ -93,6 +102,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         mainHandler = Handler(Looper.getMainLooper())
         overlayManager = OverlayManager(this)
+        feedbackPillManager = FeedbackPillManager(this)
         instance = this
         registerAccessibilityButtonCallback()
         registerScreenReceiver()
@@ -129,6 +139,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         unregisterAccessibilityButtonCallback()
         unregisterScreenReceiver()
         hideReadyNotification()
+        try {
+            feedbackPillManager?.hide()
+        } catch (e: Exception) {
+            // Ignore karo.
+        }
+        feedbackPillManager = null
         listeningSessionActive = false
         if (::mainHandler.isInitialized) {
             mainHandler.removeCallbacksAndMessages(null)
@@ -191,10 +207,18 @@ class VaaniAccessibilityService : AccessibilityService() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     hideNumbers()
+                    feedbackPillManager?.hide()
                     stopListeningSession()
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     // Bubble hat gaya — unlock par kuch wapas nahi lana.
+                }
+                ACTION_TOGGLE_LISTENING -> {
+                    // Notification dabai — shade band karo, phir mic toggle karo.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+                    }
+                    mainHandler.postDelayed({ toggleListening() }, 300)
                 }
             }
         }
@@ -205,6 +229,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(ACTION_TOGGLE_LISTENING)
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -252,9 +277,9 @@ class VaaniAccessibilityService : AccessibilityService() {
             ).apply { setShowBadge(false) }
             manager.createNotificationChannel(channel)
         }
-        val intent = Intent(this, ShortcutTriggerActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val pending = PendingIntent.getActivity(
+        // Notification se kabhi Activity na khule — broadcast se toggle ho.
+        val intent = Intent(ACTION_TOGGLE_LISTENING).setPackage(packageName)
+        val pending = PendingIntent.getBroadcast(
             this, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -321,22 +346,31 @@ class VaaniAccessibilityService : AccessibilityService() {
         val engine = HindiSpeechEngine(
             context = this,
             onListeningChanged = { listening ->
+                onServiceListeningChanged?.invoke(listening || listeningSessionActive)
                 // Continuous session ke beech ka chhota gap (end-of-speech)
                 // UI ko mat hilao — sirf session start/stop par update karo.
                 if (listening) {
+                    feedbackPillManager?.showListening()
                     updateReadyNotification(true)
                     requestTileRefresh()
                 } else if (!listeningSessionActive) {
+                    feedbackPillManager?.hide()
                     updateReadyNotification(false)
                     requestTileRefresh()
                 }
             },
             onStatusText = { },
-            onPartialText = { },
+            onPartialText = { partial ->
+                feedbackPillManager?.showListening(partial)
+                onServicePartialText?.invoke(partial)
+            },
             onFinalResults = { results ->
                 val text = results.firstOrNull().orEmpty()
+                consecutiveRecoverErrors = 0
+                onServiceFinalText?.invoke(text)
                 if (text.isNotBlank()) {
                     consecutiveNoMatchCount = 0
+                    feedbackPillManager?.showMessage("सुना: '$text'")
                     handleSpokenTextInternal(text, onStepLog ?: {})
                 }
                 scheduleContinuousRestart()
@@ -347,22 +381,38 @@ class VaaniAccessibilityService : AccessibilityService() {
                         onStepLog?.invoke("सुनने में त्रुटि: $errorMsg")
                     }
                 }
+                feedbackPillManager?.showMessage(errorMsg)
                 scheduleContinuousRestart()
             },
             onErrorCode = { code ->
-                if (code == SpeechRecognizer.ERROR_NO_MATCH ||
-                    code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                ) {
-                    consecutiveNoMatchCount++
-                    if (consecutiveNoMatchCount >= 3) {
+                when (code) {
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        lastErrorWasRecoverable = false
+                        consecutiveNoMatchCount++
+                        if (consecutiveNoMatchCount >= 3) {
+                            stopListeningSession()
+                        }
+                    }
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                    SpeechRecognizer.ERROR_CLIENT -> {
+                        // Engine 350ms baad khud retry karega — pehli baar
+                        // mauka do, lagatar doosri baar aaye to session band karo.
+                        lastErrorWasRecoverable = true
+                        consecutiveRecoverErrors++
+                        if (consecutiveRecoverErrors >= 2) {
+                            stopListeningSession()
+                        }
+                    }
+                    else -> {
+                        // Baaki error (network/server) — baar-baar retry
+                        // karke battery mat khao, session band karo.
+                        lastErrorWasRecoverable = false
                         stopListeningSession()
                     }
-                } else {
-                    // Baaki error (network/server/busy) — baar-baar retry
-                    // karke battery mat khao, session band karo.
-                    stopListeningSession()
                 }
-            }
+            },
+            onShouldRecover = { listeningSessionActive }
         )
         speechEngine = engine
         return engine
@@ -376,7 +426,10 @@ class VaaniAccessibilityService : AccessibilityService() {
         } else {
             listeningSessionActive = true
             consecutiveNoMatchCount = 0
+            consecutiveRecoverErrors = 0
+            lastErrorWasRecoverable = false
             engine.startListening()
+            feedbackPillManager?.showListening()
         }
     }
 
@@ -384,17 +437,24 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun stopListeningSession() {
         listeningSessionActive = false
         consecutiveNoMatchCount = 0
+        consecutiveRecoverErrors = 0
         try {
             speechEngine?.stopListening()
         } catch (e: Exception) {
             // Ignore karo.
         }
+        feedbackPillManager?.hide()
         updateReadyNotification(false)
         requestTileRefresh()
     }
 
     /** Ek command ke baad, continuous mode on ho to thoda ruk kar phir suno. */
     private fun scheduleContinuousRestart() {
+        if (lastErrorWasRecoverable) {
+            // BUSY/CLIENT — engine khud 350ms baad retry karega, yahan se mat karo.
+            lastErrorWasRecoverable = false
+            return
+        }
         if (!listeningSessionActive) return
         if (!isContinuousEnabled(this)) return
         if (consecutiveNoMatchCount >= 3) return
@@ -416,11 +476,15 @@ class VaaniAccessibilityService : AccessibilityService() {
         fun runNext() {
             if (index >= commands.size) {
                 postStep(onStep, "सभी स्टेप पूरे ✓")
+                feedbackPillManager?.showMessage(
+                    lastStepResult.ifBlank { "सभी स्टेप पूरे ✓" }
+                )
                 return
             }
             val cmd = commands[index]
             index++
             executeOneAsync(cmd) { result ->
+                lastStepResult = result
                 postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
                 val delay = when (cmd) {
                     is VoiceCommand.OpenApp -> 800L
@@ -906,8 +970,17 @@ class VaaniAccessibilityService : AccessibilityService() {
         private const val NOTIFICATION_ID = 1001
         private const val NOTIFICATION_CHANNEL_ID = "vaanisetu_ready"
 
+        /** Notification tap se mic toggle — broadcast action (koi Activity nahi khulti). */
+        const val ACTION_TOGGLE_LISTENING =
+            "com.aaqib.vaanisetu.ACTION_TOGGLE_LISTENING"
+
         /** MainActivity step log ke liye — onResume mein set, onPause mein null. */
         var onStepLog: ((String) -> Unit)? = null
+
+        /** MainActivity ke UI ke liye — onResume mein set, onPause mein null. */
+        var onServiceListeningChanged: ((Boolean) -> Unit)? = null
+        var onServicePartialText: ((String) -> Unit)? = null
+        var onServiceFinalText: ((String) -> Unit)? = null
 
         private const val SERVICE_ID =
             "com.aaqib.vaanisetu/.accessibility.VaaniAccessibilityService"

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -15,7 +17,8 @@ class HindiSpeechEngine(
     private val onPartialText: (String) -> Unit,
     private val onFinalResults: (List<String>) -> Unit,
     private val onErrorText: (String) -> Unit,
-    private val onErrorCode: ((Int) -> Unit)? = null
+    private val onErrorCode: ((Int) -> Unit)? = null,
+    private val onShouldRecover: (() -> Boolean)? = null
 ) {
 
     private var recognizer: SpeechRecognizer? = null
@@ -114,6 +117,19 @@ class HindiSpeechEngine(
                     onStatusText("स्थिति: त्रुटि (कोड $error)")
                     onErrorCode?.invoke(error)
                     onErrorText(message)
+                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                        error == SpeechRecognizer.ERROR_CLIENT
+                    ) {
+                        // Auto-recover: purana recognizer khatm karke naya
+                        // banao, 350ms baad ek baar retry karo.
+                        recognizer?.destroy()
+                        recognizer = null
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            if (onShouldRecover?.invoke() == true) {
+                                startListening()
+                            }
+                        }, 350)
+                    }
                 }
 
                 override fun onResults(results: Bundle?) {
