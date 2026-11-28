@@ -25,6 +25,14 @@ sealed class VoiceCommand {
 
     object GoHome : VoiceCommand()
 
+    /**
+     * CloseCurrentApp — "बंद करो" / "ऐप बंद करो" / "बाहर आओ".
+     * Android suraksha ke kaaran bina root third-party app force-kill
+     * nahi hoti, isliye GLOBAL_ACTION_HOME se app se bahar aana
+     * sabse saaf aur surakshit tareeka hai.
+     */
+    object CloseCurrentApp : VoiceCommand()
+
     data class Unknown(val raw: String) : VoiceCommand()
 
     /** Log aur UI mein dikhane ke liye Hindi mein bayaan. */
@@ -42,6 +50,7 @@ sealed class VoiceCommand {
         HideNumbers -> "नंबर छिपाओ"
         NavigateBack -> "वापस जाओ"
         GoHome -> "होम पर जाओ"
+        CloseCurrentApp -> "ऐप बंद करो (होम पर जाओ)"
         is Unknown -> "समझ नहीं आया: $raw"
     }
 }

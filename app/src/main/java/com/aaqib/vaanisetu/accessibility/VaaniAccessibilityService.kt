@@ -32,7 +32,10 @@ import com.aaqib.vaanisetu.voice.HindiSpeechEngine
  *   (exact na mile to phonetic fallback: "कैलकुलेटर" ↔ "Calculator").
  * - ShowNumbers: clickable nodes par number badge dikhata hai (password field kabhi nahi).
  * - ClickByText / TypeText: Smart Wait — target na mile to har 250ms par
- *   max 3000ms tak retry, milte hi turant action (fixed delay ke bharose nahi).
+ *   max 4500ms tak retry, milte hi turant action (fixed delay ke bharose nahi).
+ *   Bhaari app (YouTube) ke cold-start par bhi kaam kare, isliye 4.5s tak.
+ * - Mini diagnostic pill: bubble se command chale to bubble ke paas 3s ke
+ *   liye "सुना: '...' → स्टेप 1/2..." ya error ki wajah dikhti hai.
  * - Rock-solid TypeText: focus + click → ACTION_SET_TEXT → Clipboard + paste
  *   fallback; submitAfterType ho to SDK 30+ par IME Enter se search submit.
  * - ClickByText: Hindi-English synonyms + phonetic fallback (cross-script).
@@ -49,6 +52,9 @@ class VaaniAccessibilityService : AccessibilityService() {
     private var floatingMicManager: FloatingMicManager? = null
     private var speechEngine: HindiSpeechEngine? = null
     private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
+
+    /** Aakhri suna hua text — mini status pill mein dikhane ke liye. */
+    private var lastHeardText: String = ""
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -121,6 +127,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     // ---- Spoken text entry point (MainActivity + floating bubble, dono) ----
 
     private fun handleSpokenTextInternal(text: String, onStep: (String) -> Unit) {
+        lastHeardText = text
+        floatingMicManager?.showStatus("सुना: '$text'")
         val macro = MacroStore.findByTrigger(this, text)
         val commands = if (macro != null) {
             postStep(onStep, "मैक्रो चला: ${macro.triggerPhrase} ✓")
@@ -156,6 +164,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 if (::mainHandler.isInitialized) {
                     mainHandler.post {
                         onStepLog?.invoke("सुनने में त्रुटि: $errorMsg")
+                        floatingMicManager?.showStatus("सुनने में त्रुटि: $errorMsg")
                     }
                 }
             }
@@ -180,12 +189,16 @@ class VaaniAccessibilityService : AccessibilityService() {
         fun runNext() {
             if (index >= commands.size) {
                 postStep(onStep, "सभी स्टेप पूरे ✓")
+                floatingMicManager?.showStatus("सुना: '$lastHeardText' → सभी स्टेप पूरे ✓")
                 return
             }
             val cmd = commands[index]
             index++
             executeOneAsync(cmd) { result ->
                 postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
+                floatingMicManager?.showStatus(
+                    "सुना: '$lastHeardText' → स्टेप $index/${commands.size}: $result"
+                )
                 val delay = when (cmd) {
                     is VoiceCommand.OpenApp -> 800L
                     is VoiceCommand.ClickNumber, is VoiceCommand.ClickByText -> 900L
@@ -225,7 +238,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Har 250ms par dhoondo, max 3000ms; milte hi turant aage badho. */
+    /** Har 250ms par dhoondo, max 4500ms; milte hi turant aage badho. */
     private fun smartWaitForNode(
         finder: () -> AccessibilityNodeInfo?,
         done: (AccessibilityNodeInfo?) -> Unit
@@ -241,7 +254,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 done(node)
                 return
             }
-            if (SystemClock.uptimeMillis() - start >= 3000) {
+            if (SystemClock.uptimeMillis() - start >= 4500) {
                 done(null)
                 return
             }
@@ -271,6 +284,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         VoiceCommand.GoHome -> {
             performGlobalAction(GLOBAL_ACTION_HOME)
             "होम पर गए ✓"
+        }
+        VoiceCommand.CloseCurrentApp -> {
+            // Bina root third-party app force-kill nahi hoti — Home se
+            // bahar aana hi saaf aur surakshit tareeka hai.
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            "ऐप से बाहर आ गए ✓ (Home)"
         }
         is VoiceCommand.Unknown -> "समझ नहीं आया"
     }

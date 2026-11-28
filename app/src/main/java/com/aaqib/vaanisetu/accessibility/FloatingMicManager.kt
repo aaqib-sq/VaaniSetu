@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -23,6 +26,10 @@ import kotlin.math.abs
  *
  * Number overlay dikh raha ho to bubble ke paas ek chhota "✕" button
  * bhi dikhta hai — ek tap mein number hatane ke liye.
+ *
+ * Mini diagnostic status pill: bubble se command chale to bubble ke paas
+ * 3 second ke liye chhota non-clickable pill dikhta hai —
+ * "सुना: '...' → स्टेप 1/2..." ya error ki wajah — phir apne aap gayab.
  */
 class FloatingMicManager(
     private val service: AccessibilityService,
@@ -39,10 +46,17 @@ class FloatingMicManager(
     private var closeButton: TextView? = null
     private var listening = false
 
+    /** Mini diagnostic status pill — bubble ke paas, 3s ke liye. */
+    private var statusPill: TextView? = null
+    private var statusPillParams: WindowManager.LayoutParams? = null
+    private val statusHandler = Handler(Looper.getMainLooper())
+    private var hideStatusRunnable: Runnable? = null
+
     private val density = service.resources.displayMetrics.density
     private val micSize = (56 * density).toInt()
     private val closeSize = (28 * density).toInt()
     private val boxSize = micSize + closeSize
+    private val pillWidth = (260 * density).toInt()
 
     fun isShowing(): Boolean = container != null
 
@@ -112,6 +126,17 @@ class FloatingMicManager(
     }
 
     fun hide() {
+        hideStatusRunnable?.let { statusHandler.removeCallbacks(it) }
+        hideStatusRunnable = null
+        statusPill?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (e: Exception) {
+                // Pehle se hata hua ho to ignore karo.
+            }
+        }
+        statusPill = null
+        statusPillParams = null
         val frame = container ?: return
         container = null
         params = null
@@ -133,6 +158,94 @@ class FloatingMicManager(
     /** Number overlay dikh raha ho to "✕" dikhao, warna chhipao. */
     fun setNumbersVisible(visible: Boolean) {
         closeButton?.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    // ---- Mini diagnostic status pill ----
+
+    /**
+     * Bubble ke paas 3 second ke liye status pill dikhao.
+     * Har nayi call purana 3s timer reset kar deti hai — chain chalte
+     * samay pill dikhta rehta hai, aakhri update ke 3s baad gayab hota hai.
+     */
+    fun showStatus(text: String) {
+        val pill = statusPill ?: createStatusPill() ?: return
+        pill.text = text
+        positionStatusPill()
+        pill.visibility = View.VISIBLE
+        hideStatusRunnable?.let { statusHandler.removeCallbacks(it) }
+        val runnable = Runnable { hideStatus() }
+        hideStatusRunnable = runnable
+        statusHandler.postDelayed(runnable, 3000)
+    }
+
+    fun hideStatus() {
+        statusPill?.visibility = View.GONE
+    }
+
+    private fun createStatusPill(): TextView? {
+        if (container == null) return null
+        val pill = TextView(service).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(
+                (10 * density).toInt(), (6 * density).toInt(),
+                (10 * density).toInt(), (6 * density).toInt()
+            )
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * density
+                setColor(Color.parseColor("#CC212121"))
+            }
+            isClickable = false
+            isFocusable = false
+            visibility = View.GONE
+        }
+        val lp = WindowManager.LayoutParams(
+            pillWidth, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+        try {
+            windowManager.addView(pill, lp)
+        } catch (e: Exception) {
+            return null
+        }
+        statusPill = pill
+        statusPillParams = lp
+        return pill
+    }
+
+    /** Pill ko bubble ke baayein rakho; jagah na ho to daayein. */
+    private fun positionStatusPill() {
+        val pill = statusPill ?: return
+        val lp = statusPillParams ?: return
+        val bubbleParams = params ?: return
+        val metrics = service.resources.displayMetrics
+        val gap = (12 * density).toInt()
+        val leftX = bubbleParams.x - pillWidth - gap
+        lp.x = if (leftX >= 0) {
+            leftX
+        } else {
+            minOf(
+                bubbleParams.x + boxSize + gap,
+                (metrics.widthPixels - pillWidth).coerceAtLeast(0)
+            )
+        }
+        lp.y = bubbleParams.y
+        try {
+            windowManager.updateViewLayout(pill, lp)
+        } catch (e: Exception) {
+            // Position update fail ho to purani jagah hi rehne do.
+        }
     }
 
     private fun micBackground(): GradientDrawable {
@@ -184,6 +297,9 @@ class FloatingMicManager(
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (statusPill?.visibility == View.VISIBLE) {
+                    positionStatusPill()
+                }
                 if (!moved) onMicTap()
                 return true
             }

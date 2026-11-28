@@ -66,7 +66,7 @@ object HindiCommandParser {
 
     /** Chain todne wala pattern — shabd ke beech mein hi mile to hi tode. */
     private val chainSeparator = Regex(
-        "(?<![\\p{L}0-9])(?:उसके\\s+बाद|और|फिर|aur|phir|fir|खोल\\s*कर|khol\\s*kar)(?![\\p{L}0-9])",
+        "(?<![\\p{L}0-9])(?:उसके\\s+बाद|और|फिर|aur|phir|fir|खोल\\s*कर|khol\\s*kar|दबा\\s*कर|daba\\s*kar|जा\\s*कर|ja\\s*kar|लिख\\s*कर|likh\\s*kar)(?![\\p{L}0-9])",
         RegexOption.IGNORE_CASE
     )
 
@@ -74,10 +74,30 @@ object HindiCommandParser {
     fun parseChain(raw: String): List<VoiceCommand> {
         val cleaned = raw.trim().replace(Regex("\\s+"), " ")
         if (cleaned.isEmpty()) return emptyList()
-        return chainSeparator.split(cleaned)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { parseSingle(it) }
+        return splitChain(cleaned).map { parseSingle(it) }
+    }
+
+    /**
+     * Chain ko segments mein todo — lekin "लिखकर सर्च करो" par split
+     * mat karo: wahan TypeText(text, submitAfterType = true) banta hai,
+     * do alag step nahi.
+     */
+    private fun splitChain(text: String): List<String> {
+        val segments = ArrayList<String>()
+        var start = 0
+        for (match in chainSeparator.findAll(text)) {
+            val sep = match.value.replace(Regex("\\s+"), "").lowercase()
+            if (sep == "लिखकर" || sep == "likhkar") {
+                val after = text.substring(match.range.last + 1).trimStart()
+                if (after.startsWith("सर्च") || after.lowercase().startsWith("search")) {
+                    continue
+                }
+            }
+            segments.add(text.substring(start, match.range.first).trim())
+            start = match.range.last + 1
+        }
+        segments.add(text.substring(start).trim())
+        return segments.filter { it.isNotEmpty() }
     }
 
     /** Ek token root-set se milta hai ya nahi (exact ya phonetic ~72%+). */
@@ -120,6 +140,15 @@ object HindiCommandParser {
         }
         if (lower in setOf("होम", "home", "होम स्क्रीन", "home screen", "होम पर जाओ", "go home")) {
             return VoiceCommand.GoHome
+        }
+
+        // 2b. App band karo — Home par jao (force-kill nahi, safe tareeka)
+        if (lower in setOf(
+                "बंद करो", "ऐप बंद करो", "एप बंद करो", "बाहर आओ",
+                "band karo", "close app", "exit"
+            ) || lower.endsWith("बंद करो") || lower.endsWith("band karo")
+        ) {
+            return VoiceCommand.CloseCurrentApp
         }
 
         // 3. Scroll up / down
