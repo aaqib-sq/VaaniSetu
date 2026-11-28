@@ -3,6 +3,8 @@ package com.aaqib.vaanisetu.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
@@ -71,7 +73,9 @@ object OfflinePackChecker {
                             append("\nसपोर्टेड भाषाएं: ${if (supported.isEmpty()) "कोई नहीं" else supported.take(8).joinToString(", ")}")
                         }
 
-                        recognizer.destroy()
+                        // destroy() hamesha Main Thread par — callback
+                        // background executor par chal raha hai.
+                        Handler(Looper.getMainLooper()).post { recognizer.destroy() }
                         onResult(
                             OfflinePackStatus(
                                 isOnDeviceAvailable = true,
@@ -84,7 +88,7 @@ object OfflinePackChecker {
                     }
 
                     override fun onError(error: Int) {
-                        recognizer.destroy()
+                        Handler(Looper.getMainLooper()).post { recognizer.destroy() }
                         onResult(
                             OfflinePackStatus(
                                 isOnDeviceAvailable = true,

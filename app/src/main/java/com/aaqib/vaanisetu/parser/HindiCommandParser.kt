@@ -210,7 +210,8 @@ object HindiCommandParser {
             }
         }
 
-        // 4b. Camera shutter: "फोटो खींचो / सेल्फी लो / कैप्चर करो / क्लिक करो"
+        // 4b. Camera shutter: "फोटो खींचो / सेल्फी लो / कैप्चर करो / फोटो क्लिक करो"
+        // ("क्लिक करो" akela yahan nahi — wo button ka naam nahi, shutter ka kaam nahi)
         if (lower in photoPhrases) {
             return VoiceCommand.ClickByText("take photo")
         }

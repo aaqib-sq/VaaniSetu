@@ -73,16 +73,18 @@ object MacroStore {
             val trigger = macro.triggerPhrase.trim().lowercase()
             if (trigger.isNotEmpty() && normalizedSpoken == trigger) return macro
         }
-        // 2. Exact contains
+        // 2. Exact contains — word-boundary safe (chhota trigger bade
+        // shabd ke beech mein na mile, jaise "न्यूज़" in "न्यूज़ीलैंड")
         for (macro in macros) {
             val trigger = macro.triggerPhrase.trim().lowercase()
-            if (trigger.isNotEmpty() && normalizedSpoken.contains(trigger)) return macro
+            if (trigger.isNotEmpty() && containsWord(normalizedSpoken, trigger)) return macro
         }
         // 3. Phonetic key contains (cross-script: "मॉर्निंग न्यूज़" ↔ "morning news")
+        // — word-boundary safe; phonetic key space se jude shabd hoti hai.
         val spokenKey = PhoneticNormalizer.phoneticKey(normalizedSpoken)
         for (macro in macros) {
             val triggerKey = PhoneticNormalizer.phoneticKey(macro.triggerPhrase)
-            if (triggerKey.isNotEmpty() && spokenKey.contains(triggerKey)) return macro
+            if (triggerKey.isNotEmpty() && containsWord(spokenKey, triggerKey)) return macro
         }
         // 4. Best phonetic similarity — matra/akshar ki chhoti galti bhi chalegi
         var best: Macro? = null
@@ -95,6 +97,15 @@ object MacroStore {
             }
         }
         return best
+    }
+
+    /** Word-boundary safe contains — phrase ke aas-paas akshar na ho. */
+    private fun containsWord(text: String, phrase: String): Boolean {
+        if (phrase.isEmpty()) return false
+        val pattern = Regex(
+            "(?<![\\p{L}\\p{N}])" + Regex.escape(phrase) + "(?![\\p{L}\\p{N}])"
+        )
+        return pattern.containsMatchIn(text)
     }
 
     private fun persist(context: Context, macros: List<Macro>) {

@@ -347,9 +347,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         if (commands.isEmpty()) {
             postStep(onStep, "कोई कमांड समझ नहीं आया।")
+            scheduleContinuousRestart()
             return
         }
-        executeChain(commands, onStep)
+        // Poori chain khatm hone ke 400ms baad hi mic phir suno —
+        // beech mein restart chain se takra jata hai.
+        executeChain(commands, onStep) { scheduleContinuousRestart() }
     }
 
     // ---- Floating mic bubble ----
@@ -379,12 +382,14 @@ class VaaniAccessibilityService : AccessibilityService() {
                 val text = results.firstOrNull().orEmpty()
                 consecutiveRecoverErrors = 0
                 onServiceFinalText?.invoke(text)
-                if (text.isNotBlank()) {
+                if (text.isBlank()) {
+                    // Khaali result — koi chain nahi, mic seedha phir suno.
+                    scheduleContinuousRestart()
+                } else {
                     consecutiveNoMatchCount = 0
                     feedbackPillManager?.showMessage("सुना: '$text'")
                     handleSpokenTextInternal(text, onStepLog ?: {})
                 }
-                scheduleContinuousRestart()
             },
             onErrorText = { errorMsg ->
                 if (::mainHandler.isInitialized) {
@@ -483,7 +488,11 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     // ---- Chain execution (smart delay + smart wait) ----
 
-    private fun executeChain(commands: List<VoiceCommand>, onStep: (String) -> Unit) {
+    private fun executeChain(
+        commands: List<VoiceCommand>,
+        onStep: (String) -> Unit,
+        onComplete: () -> Unit = {}
+    ) {
         var index = 0
         fun runNext() {
             if (index >= commands.size) {
@@ -491,6 +500,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 feedbackPillManager?.showMessage(
                     lastStepResult.ifBlank { "सभी स्टेप पूरे ✓" }
                 )
+                onComplete()
                 return
             }
             val cmd = commands[index]
@@ -854,16 +864,19 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. Phonetic fallback — node ke har shabd aur poore label se compare.
-        for (node in allNodes) {
-            val label = nodeLabel(node)
-            if (label.isEmpty()) continue
-            val words = label.split(Regex("\\s+"))
-            for (word in words + label) {
-                for (candidate in candidates) {
-                    val score = PhoneticNormalizer.similarity(word, candidate) * 100.0
-                    if (score >= 72.0) {
-                        consider(node, score)
+        // 3. Phonetic fallback — sirf tab jab Pass 1+2 mein kuch na mila ho.
+        // Har command par Levenshtein loop chalana battery aur lag dono khata hai.
+        if (scored.isEmpty()) {
+            for (node in allNodes) {
+                val label = nodeLabel(node)
+                if (label.isEmpty()) continue
+                val words = label.split(Regex("\\s+"))
+                for (word in words + label) {
+                    for (candidate in candidates) {
+                        val score = PhoneticNormalizer.similarity(word, candidate) * 100.0
+                        if (score >= 72.0) {
+                            consider(node, score)
+                        }
                     }
                 }
             }
