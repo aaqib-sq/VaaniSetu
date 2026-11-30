@@ -471,13 +471,13 @@ class MainActivity : AppCompatActivity() {
     private fun showHelpDialog() {
         showAmoledActionDialog(
             title = UiLanguage.t(this, "helpTitle"),
-            message = "• यूट्यूब खोलो
+            message = """• यूट्यूब खोलो
 • नंबर दिखाओ
 • नीचे जाओ
 • नोटिफिकेशन दिखाओ
 • रीसेंट ऐप्स
 • यूट्यूब बंद करो
-• सुनना बंद करो",
+• सुनना बंद करो""",
             primaryLabel = UiLanguage.t(this, "helpClose"),
             secondaryLabel = null,
             cancelable = true,
