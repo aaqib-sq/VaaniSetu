@@ -5,8 +5,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.PI
@@ -14,140 +15,136 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Dotted orb — Stage C Mic tab ka center piece. Pure View + Canvas +
- * ValueAnimator, koi library nahi. Logo wali 9-dot bridge arch.
- *
- * 2 states: Idle (saans jaisi halki breathing) aur Listening (ripple
- * rings + tez pulse). Animator sirf tab chalta hai jab view attached +
- * visible + active ho — chhupa/detached ho to animator band, idle CPU 0%.
- */
 class DottedOrbView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    private var isListening = false
+    private var isActive = true
+    private var phase = 0f
+
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = dp(2f)
-        color = Color.parseColor("#8FA8FF")
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
     }
 
-    /** 9 dots — beech wala sabse bada, kinare chhote (logo jaisa). */
-    private val dotColors = intArrayOf(
-        Color.parseColor("#0F3DD6"),
-        Color.parseColor("#2446E2"),
-        Color.parseColor("#4651EE"),
-        Color.parseColor("#675CF9"),
-        Color.parseColor("#8FA8FF"),
-        Color.parseColor("#7B61FF"),
-        Color.parseColor("#685DF9"),
-        Color.parseColor("#7B8FFF"),
-        Color.parseColor("#8FA8FF")
-    )
+    private val cobalt = Color.parseColor("#0F3DD6")
+    private val violet = Color.parseColor("#7B61FF")
+    private val iceBlue = Color.parseColor("#8FA8FF")
 
-    private var phase = 0f
-    private var listening = false
-    private var active = false
-    private var animator: ValueAnimator? = null
+    private val animator = ValueAnimator.ofFloat(0f, (2.0 * PI).toFloat()).apply {
+        duration = 2800L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            phase = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    fun setActive(active: Boolean) {
+        isActive = active
+        syncAnimator()
+    }
 
     fun setListening(listening: Boolean) {
-        if (this.listening == listening) return
-        this.listening = listening
-        animator?.duration = if (listening) 1200L else 2400L
+        if (isListening == listening) return
+        isListening = listening
+        animator.duration = if (listening) 1200L else 2800L
+        syncAnimator()
         invalidate()
     }
 
-    /** Activity ke onResume/onPause se chalao — band ho to animator ruk jaye. */
-    fun setActive(active: Boolean) {
-        if (this.active == active) return
-        this.active = active
-        updateAnimator()
-    }
-
-    private fun updateAnimator() {
-        val shouldRun = active && isAttachedToWindow && visibility == VISIBLE
-        if (shouldRun && animator == null) {
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = if (listening) 1200L else 2400L
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    phase = it.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
-        } else if (!shouldRun) {
-            animator?.cancel()
-            animator = null
+    private fun syncAnimator() {
+        val shouldRun = isActive && isAttachedToWindow && visibility == VISIBLE
+        if (shouldRun) {
+            if (!animator.isRunning) animator.start()
+        } else {
+            if (animator.isRunning) animator.cancel()
         }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        updateAnimator()
+        syncAnimator()
     }
 
     override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
+        animator.cancel()
         super.onDetachedFromWindow()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        updateAnimator()
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val want = dp(220f).toInt()
-        val w = resolveSize(want, widthMeasureSpec)
-        val h = resolveSize(want, heightMeasureSpec)
-        val size = min(w, h)
-        setMeasuredDimension(size, size)
+        syncAnimator()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
-        val archR = min(width, height) * 0.34f
-        if (listening) {
-            // Ripple — 2 chhalle, ek ke peeche ek, beech se bahar.
-            for (i in 0 until 2) {
-                val frac = (phase + i * 0.5f) % 1f
-                val r = archR * (0.55f + frac * 0.75f)
-                ringPaint.alpha = ((1f - frac) * 140f).toInt()
-                canvas.drawCircle(cx, cy, r, ringPaint)
+        val maxR = min(width, height) * 0.42f
+        if (maxR <= 0f) return
+
+        // Subtle AMOLED ambient radial glow
+        val glowAlpha = if (isListening) 0.30f else 0.14f
+        glowPaint.shader = RadialGradient(
+            cx, cy, maxR * 1.1f,
+            intArrayOf(
+                Color.argb((glowAlpha * 255).toInt(), 123, 97, 255),
+                Color.argb((glowAlpha * 140).toInt(), 15, 61, 214),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, maxR * 1.1f, glowPaint)
+
+        // Core center dot
+        val pulse = if (isListening) (1f + 0.25f * sin(phase * 2f)) else (1f + 0.08f * sin(phase))
+        dotPaint.color = iceBlue
+        dotPaint.alpha = 240
+        canvas.drawCircle(cx, cy, maxR * 0.075f * pulse, dotPaint)
+
+        // 3 concentric spherical dot rings: (count, radiusRatio, baseDotRatio, speedMult)
+        val rings = arrayOf(
+            floatArrayOf(8f, 0.28f, 0.042f, 1f),
+            floatArrayOf(14f, 0.54f, 0.036f, -0.7f),
+            floatArrayOf(20f, 0.80f, 0.028f, 0.45f)
+        )
+        val ringColors = intArrayOf(iceBlue, violet, cobalt)
+
+        for (rIdx in rings.indices) {
+            val count = rings[rIdx][0].toInt()
+            val baseR = maxR * rings[rIdx][1]
+            val dotR = maxR * rings[rIdx][2]
+            val dir = rings[rIdx][3]
+            val color = ringColors[rIdx]
+
+            for (i in 0 until count) {
+                val angle = (2.0 * PI * i / count).toFloat() + phase * dir * (if (isListening) 1f else 0.25f)
+                val wave = if (isListening) {
+                    1f + 0.14f * sin(phase * 2f - rIdx * 1.1f + i * 0.5f)
+                } else {
+                    1f + 0.04f * sin(phase - rIdx * 0.8f)
+                }
+                val r = baseR * wave
+                val x = cx + r * cos(angle)
+                val y = cy + r * sin(angle)
+
+                val sizeScale = if (isListening) {
+                    0.85f + 0.35f * (0.5f + 0.5f * sin(phase * 2f + i * 0.6f))
+                } else {
+                    0.9f + 0.15f * (0.5f + 0.5f * sin(phase + i * 0.4f))
+                }
+                dotPaint.color = color
+                dotPaint.alpha = if (isListening) 235 else (175 + rIdx * 20).coerceAtMost(220)
+                canvas.drawCircle(x, y, dotR * sizeScale, dotPaint)
             }
         }
-        // 9 dots — upar ki arch (200° se 340°), beech wala sabse upar.
-        val breathe = 1f + (if (listening) 0.10f else 0.05f) *
-            sin(phase * 2f * PI.toFloat()).toFloat()
-        for (i in 0 until 9) {
-            val angleDeg = 200f + i * 17.5f
-            val angle = Math.toRadians(angleDeg.toDouble())
-            val x = cx + archR * cos(angle).toFloat()
-            val y = cy + archR * sin(angle).toFloat()
-            val baseR = dp(3.2f + (4 - kotlin.math.abs(i - 4)) * 0.5f)
-            dotPaint.color = dotColors[i]
-            dotPaint.alpha = (220 + 35 *
-                sin(phase * 2f * PI.toFloat() + i * 0.5f).toFloat()).toInt()
-                .coerceIn(0, 255)
-            canvas.drawCircle(x, y, baseR * breathe, dotPaint)
-        }
-    }
-
-    private fun dp(value: Float): Float {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value,
-            resources.displayMetrics
-        )
     }
 }
