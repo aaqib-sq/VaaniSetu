@@ -36,6 +36,31 @@ object UiLanguage {
     }
 
     private val STRINGS: Map<String, Map<String, String>> = mapOf(
+        "engineOnDevice" to mapOf(
+            ENGLISH to "On-Device (Offline)",
+            HINGLISH to "On-Device (Offline)",
+            HINDI to "On-Device (ऑफलाइन)"
+        ),
+        "engineSystemDefault" to mapOf(
+            ENGLISH to "System Default",
+            HINGLISH to "System Default",
+            HINDI to "सिस्टम डिफ़ॉल्ट"
+        ),
+        "langBilingual" to mapOf(
+            ENGLISH to "Hindi + English (Bilingual)",
+            HINGLISH to "Hindi + English (Bilingual)",
+            HINDI to "हिंदी + अंग्रेज़ी (Bilingual)"
+        ),
+        "langEnglish" to mapOf(
+            ENGLISH to "Hinglish / English (en-IN)",
+            HINGLISH to "Hinglish / English (en-IN)",
+            HINDI to "हिंग्लिश / अंग्रेज़ी (en-IN)"
+        ),
+        "langHindi" to mapOf(
+            ENGLISH to "Hindi (hi-IN)",
+            HINGLISH to "Hindi (hi-IN)",
+            HINDI to "हिंदी (hi-IN)"
+        ),
         "settingsTitle" to mapOf(
             ENGLISH to "Settings",
             HINGLISH to "Settings",
@@ -137,9 +162,9 @@ object UiLanguage {
             HINDI to "मैक्रो हटाएं?"
         ),
         "macroDeleteMsg" to mapOf(
-            ENGLISH to "Delete \"%s\"?",
-            HINGLISH to "\"%s\" hatayein?",
-            HINDI to "\"%s\" हटाएं?"
+            ENGLISH to "Delete "%s"?",
+            HINGLISH to ""%s" hatayein?",
+            HINDI to ""%s" हटाएं?"
         ),
         "macroDeleteYes" to mapOf(
             ENGLISH to "Delete",

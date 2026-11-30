@@ -120,7 +120,7 @@ class DottedOrbView @JvmOverloads constructor(
         val cx = w / 2f
         val cy = h / 2f
         val size = min(w, h).toFloat()
-        val ringRadius = size * 0.34f
+        val ringRadius = size * 0.36f
         val innerRadius = ringRadius - (1.5f * density)
 
         if (w != lastW || h != lastH || sweepShader == null) {

@@ -6,24 +6,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.speech.RecognitionService
+import com.aaqib.vaanisetu.ui.UiLanguage
 
-/** Ek speech engine option — id prefs mein save hoti hai. */
 data class SpeechEngineOption(
     val id: String,
     val label: String
 )
 
-/**
- * Speech engine + bhasha ki pasand — SharedPreferences mein save hoti hai.
- *
- * Engine: "On-Device (ऑफलाइन)" / "सिस्टम डिफ़ॉल्ट" / phone mein maujood
- * koi khaas RecognitionService (Samsung / Google).
- * Bhasha: "हिंदी (hi-IN)" / "हिंदी + अंग्रेज़ी (Bilingual)" /
- * "हिंग्लिश / अंग्रेज़ी (en-IN)".
- *
- * Service list ke liye manifest mein <queries> mein RecognitionService
- * ka intent hona lazmi hai (Android 11+ package visibility).
- */
 object SpeechEngineConfig {
 
     private const val PREFS_NAME = "vaanisetu_speech"
@@ -55,18 +44,22 @@ object SpeechEngineConfig {
             .edit().putString(KEY_LANGUAGE_MODE, mode).apply()
     }
 
-    /** Bhasha mode ka dikhane wala naam. */
     fun languageLabel(mode: String): String = when (mode) {
-        LANG_BILINGUAL -> "हिंदी + अंग्रेज़ी (Bilingual)"
-        LANG_ENGLISH -> "हिंग्लिश / अंग्रेज़ी (en-IN)"
-        else -> "हिंदी (hi-IN)"
+        LANG_BILINGUAL -> "Hindi + English (Bilingual)"
+        LANG_ENGLISH -> "Hinglish / English (en-IN)"
+        else -> "Hindi (hi-IN)"
     }
 
-    /** Phone mein maujood saare speech engine — pehle built-in, phir services. */
+    fun languageLabel(context: Context, mode: String): String = when (mode) {
+        LANG_BILINGUAL -> UiLanguage.t(context, "langBilingual")
+        LANG_ENGLISH -> UiLanguage.t(context, "langEnglish")
+        else -> UiLanguage.t(context, "langHindi")
+    }
+
     fun listEngines(context: Context): List<SpeechEngineOption> {
         val options = ArrayList<SpeechEngineOption>()
-        options.add(SpeechEngineOption(ENGINE_ON_DEVICE, "On-Device (ऑफलाइन)"))
-        options.add(SpeechEngineOption(ENGINE_SYSTEM_DEFAULT, "सिस्टम डिफ़ॉल्ट"))
+        options.add(SpeechEngineOption(ENGINE_ON_DEVICE, UiLanguage.t(context, "engineOnDevice")))
+        options.add(SpeechEngineOption(ENGINE_SYSTEM_DEFAULT, UiLanguage.t(context, "engineSystemDefault")))
         val intent = Intent(RecognitionService.SERVICE_INTERFACE)
         val services = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -92,11 +85,10 @@ object SpeechEngineConfig {
         return options
     }
 
-    /** Chune hue engine ka dikhane wala naam (button ke liye). */
     fun engineLabel(context: Context, engineId: String): String {
         when (engineId) {
-            ENGINE_ON_DEVICE -> return "On-Device (ऑफलाइन)"
-            ENGINE_SYSTEM_DEFAULT -> return "सिस्टम डिफ़ॉल्ट"
+            ENGINE_ON_DEVICE -> return UiLanguage.t(context, "engineOnDevice")
+            ENGINE_SYSTEM_DEFAULT -> return UiLanguage.t(context, "engineSystemDefault")
         }
         return listEngines(context).firstOrNull { it.id == engineId }?.label
             ?: engineId.removePrefix("component:").substringAfterLast("/")

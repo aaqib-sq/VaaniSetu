@@ -92,8 +92,8 @@
 
             <com.aaqib.vaanisetu.ui.DottedOrbView
                 android:id="@+id/orbView"
-                android:layout_width="196dp"
-                android:layout_height="196dp"
+                android:layout_width="256dp"
+                android:layout_height="256dp"
                 android:clickable="true"
                 android:contentDescription="Mic"
                 android:focusable="true" />
@@ -102,11 +102,11 @@
                 android:id="@+id/tvListeningState"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="16dp"
                 android:gravity="center"
                 android:text="Tap to speak"
                 android:textColor="#FFFFFF"
-                android:textSize="14.5sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -118,9 +118,9 @@
                 android:gravity="center"
                 android:maxWidth="260dp"
                 android:maxLines="2"
-                android:text="\&quot;YouTube kholo fir search dabao\&quot;"
+                android:text=""
                 android:textColor="#8A94A6"
-                android:textSize="12sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
     </ScrollView>
 
@@ -195,9 +195,9 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="11dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="11dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -211,7 +211,7 @@
                             android:layout_height="wrap_content"
                             android:text="Speech Engine"
                             android:textColor="#FFFFFF"
-                            android:textSize="14.5sp" />
+                            android:textSize="14sp" />
 
                         <TextView
                             android:id="@+id/tvRowEngineValue"
@@ -222,7 +222,7 @@
                             android:maxLines="1"
                             android:text="Speech Recognition and Synthesis"
                             android:textColor="#8FA8FF"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <ImageView
@@ -248,9 +248,9 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="11dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="11dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -264,7 +264,7 @@
                             android:layout_height="wrap_content"
                             android:text="Voice Recognition"
                             android:textColor="#FFFFFF"
-                            android:textSize="14.5sp" />
+                            android:textSize="14sp" />
 
                         <TextView
                             android:id="@+id/tvRowLangValue"
@@ -273,7 +273,7 @@
                             android:layout_marginTop="2dp"
                             android:text="Hindi + English (Bilingual)"
                             android:textColor="#8A94A6"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <ImageView
@@ -292,13 +292,13 @@
                 <Switch
                     android:id="@+id/swContinuous"
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
+                    android:layout_height="46dp"
                     android:checked="true"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
                     android:text="Continuous Listening"
                     android:textColor="#FFFFFF"
-                    android:textSize="14.5sp"
+                    android:textSize="14sp"
                     android:thumb="@drawable/switch_thumb"
                     android:track="@drawable/switch_track" />
 
@@ -312,13 +312,13 @@
                 <Switch
                     android:id="@+id/swNumberBadges"
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
+                    android:layout_height="46dp"
                     android:checked="true"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
                     android:text="Number Badges"
                     android:textColor="#FFFFFF"
-                    android:textSize="14.5sp"
+                    android:textSize="14sp"
                     android:thumb="@drawable/switch_thumb"
                     android:track="@drawable/switch_track" />
 
@@ -332,13 +332,13 @@
                 <Switch
                     android:id="@+id/swFeedbackPill"
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
+                    android:layout_height="46dp"
                     android:checked="true"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
                     android:text="Feedback Pill"
                     android:textColor="#FFFFFF"
-                    android:textSize="14.5sp"
+                    android:textSize="14sp"
                     android:thumb="@drawable/switch_thumb"
                     android:track="@drawable/switch_track" />
             </LinearLayout>
@@ -347,7 +347,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_oneui_group"
                 android:orientation="vertical">
 
@@ -361,9 +361,9 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="11dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="11dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -377,7 +377,7 @@
                             android:layout_height="wrap_content"
                             android:text="App Language"
                             android:textColor="#FFFFFF"
-                            android:textSize="14.5sp" />
+                            android:textSize="14sp" />
 
                         <TextView
                             android:id="@+id/tvRowUiLangValue"
@@ -386,7 +386,7 @@
                             android:layout_marginTop="2dp"
                             android:text="English"
                             android:textColor="#8FA8FF"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <ImageView
@@ -412,9 +412,9 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="11dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="11dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -428,7 +428,7 @@
                             android:layout_height="wrap_content"
                             android:text="Offline Hindi Pack"
                             android:textColor="#FFFFFF"
-                            android:textSize="14.5sp" />
+                            android:textSize="14sp" />
 
                         <TextView
                             android:id="@+id/tvPackValue"
@@ -437,7 +437,7 @@
                             android:layout_marginTop="2dp"
                             android:text="Installed (hi-IN ready)"
                             android:textColor="#8A94A6"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <TextView
@@ -446,7 +446,7 @@
                         android:layout_height="wrap_content"
                         android:text="Check"
                         android:textColor="#8FA8FF"
-                        android:textSize="12sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -467,9 +467,9 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="11dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="11dp">
 
                     <TextView
                         android:id="@+id/tvRowAccessibilityTitle"
@@ -478,7 +478,7 @@
                         android:layout_weight="1"
                         android:text="Accessibility settings"
                         android:textColor="#FFFFFF"
-                        android:textSize="14.5sp" />
+                        android:textSize="14sp" />
 
                     <TextView
                         android:id="@+id/tvRowAccessibilityValue"
@@ -486,7 +486,7 @@
                         android:layout_height="wrap_content"
                         android:text="On"
                         android:textColor="#8FA8FF"
-                        android:textSize="12sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
@@ -495,7 +495,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_oneui_group"
                 android:orientation="vertical">
 
@@ -509,9 +509,9 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="11dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="11dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -525,7 +525,7 @@
                             android:layout_height="wrap_content"
                             android:text="Voice Command Guide"
                             android:textColor="#FFFFFF"
-                            android:textSize="14.5sp" />
+                            android:textSize="14sp" />
 
                         <TextView
                             android:id="@+id/tvRowGuideSub"
@@ -534,7 +534,7 @@
                             android:layout_marginTop="2dp"
                             android:text="Hindi &amp; Hinglish examples"
                             android:textColor="#8A94A6"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <ImageView

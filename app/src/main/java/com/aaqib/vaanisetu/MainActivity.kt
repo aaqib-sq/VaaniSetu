@@ -279,6 +279,10 @@ class MainActivity : AppCompatActivity() {
         val clean = text.trim()
         if (clean.isEmpty() || clean == "—") return
         val display = clean.removePrefix("सुनने में त्रुटि:").trim()
+        if (display.startsWith("स्टेप ") || display == "सभी स्टेप पूरे ✓") {
+            if (display == "सभी स्टेप पूरे ✓") tvLastStatusLine.text = UiLanguage.t(this, "pillAllDone")
+            return
+        }
         tvLastStatusLine.text = display
     }
 
@@ -578,7 +582,7 @@ class MainActivity : AppCompatActivity() {
             this, SpeechEngineConfig.getEngineId(this)
         )
         tvRowLangValue.text = SpeechEngineConfig.languageLabel(
-            SpeechEngineConfig.getLanguageMode(this)
+            this, SpeechEngineConfig.getLanguageMode(this)
         )
     }
 
@@ -605,7 +609,7 @@ class MainActivity : AppCompatActivity() {
             SpeechEngineConfig.LANG_BILINGUAL,
             SpeechEngineConfig.LANG_ENGLISH
         )
-        val labels = modes.map { SpeechEngineConfig.languageLabel(it) }.toTypedArray()
+        val labels = modes.map { SpeechEngineConfig.languageLabel(this, it) }.toTypedArray()
         val checked = modes.indexOf(SpeechEngineConfig.getLanguageMode(this)).coerceAtLeast(0)
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(UiLanguage.t(this, "langPickerTitle"))
@@ -757,7 +761,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.bg_oneui_card)
-            setPadding(dp(16), dp(15), dp(14), dp(15))
+            setPadding(dp(15), dp(12), dp(13), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -785,8 +789,7 @@ class MainActivity : AppCompatActivity() {
         }
         val tvTrig = TextView(this).apply {
             text = macro.triggerPhrase
-            textSize = 14.5f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 14f
             setTextColor(Color.WHITE)
         }
         val tvCmd = TextView(this).apply {
