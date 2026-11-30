@@ -396,7 +396,12 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        card.alpha = 0f
+        card.scaleX = 0.94f
+        card.scaleY = 0.94f
         dialog.show()
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         return dialog
     }
 
@@ -453,9 +458,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTab(index: Int) {
         currentTab = index
+        val target: View = when (index) {
+            1 -> tabMacros
+            2 -> tabSettings
+            else -> tabMic
+        }
         tabMic.visibility = if (index == 0) View.VISIBLE else View.GONE
         tabMacros.visibility = if (index == 1) View.VISIBLE else View.GONE
         tabSettings.visibility = if (index == 2) View.VISIBLE else View.GONE
+        target.alpha = 0f
+        target.translationY = dp(8).toFloat()
+        target.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(190)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
 
         val activeTint = Color.parseColor("#8FA8FF")
         val mutedTint = Color.parseColor("#6B7280")
@@ -761,11 +779,11 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.bg_oneui_card)
-            setPadding(dp(15), dp(12), dp(13), dp(12))
+            setPadding(dp(18), dp(17), dp(14), dp(17))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply { bottomMargin = dp(12) }
         }
 
         // Left circular lightning badge (matches v8 card)
@@ -789,14 +807,14 @@ class MainActivity : AppCompatActivity() {
         }
         val tvTrig = TextView(this).apply {
             text = macro.triggerPhrase
-            textSize = 14f
+            textSize = 15.5f
             setTextColor(Color.WHITE)
         }
         val tvCmd = TextView(this).apply {
             text = macro.commandChain
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(Color.parseColor("#8A94A6"))
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         }
         textCol.addView(tvTrig)
         textCol.addView(tvCmd)

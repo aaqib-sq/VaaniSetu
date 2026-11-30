@@ -136,9 +136,9 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingStart="20dp"
+            android:paddingStart="12dp"
             android:paddingTop="8dp"
-            android:paddingEnd="20dp"
+            android:paddingEnd="12dp"
             android:paddingBottom="135dp">
 
             <LinearLayout
@@ -167,9 +167,9 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
-        android:paddingStart="20dp"
-        android:paddingTop="68dp"
-        android:paddingEnd="20dp"
+        android:paddingStart="12dp"
+        android:paddingTop="66dp"
+        android:paddingEnd="12dp"
         android:paddingBottom="90dp"
         android:visibility="gone">
 
@@ -194,10 +194,10 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="11dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="11dp">
+                    android:paddingStart="18dp"
+                    android:paddingTop="15dp"
+                    android:paddingEnd="18dp"
+                    android:paddingBottom="15dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -247,10 +247,10 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="11dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="11dp">
+                    android:paddingStart="18dp"
+                    android:paddingTop="15dp"
+                    android:paddingEnd="18dp"
+                    android:paddingBottom="15dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -292,10 +292,10 @@
                 <Switch
                     android:id="@+id/swContinuous"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="52dp"
                     android:checked="true"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
                     android:text="Continuous Listening"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -312,10 +312,10 @@
                 <Switch
                     android:id="@+id/swNumberBadges"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="52dp"
                     android:checked="true"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
                     android:text="Number Badges"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -332,10 +332,10 @@
                 <Switch
                     android:id="@+id/swFeedbackPill"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="52dp"
                     android:checked="true"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
                     android:text="Feedback Pill"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -347,7 +347,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_oneui_group"
                 android:orientation="vertical">
 
@@ -360,10 +360,10 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="11dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="11dp">
+                    android:paddingStart="18dp"
+                    android:paddingTop="15dp"
+                    android:paddingEnd="18dp"
+                    android:paddingBottom="15dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -411,10 +411,10 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="11dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="11dp">
+                    android:paddingStart="18dp"
+                    android:paddingTop="15dp"
+                    android:paddingEnd="18dp"
+                    android:paddingBottom="15dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -466,10 +466,10 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="11dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="11dp">
+                    android:paddingStart="18dp"
+                    android:paddingTop="15dp"
+                    android:paddingEnd="18dp"
+                    android:paddingBottom="15dp">
 
                     <TextView
                         android:id="@+id/tvRowAccessibilityTitle"
@@ -495,7 +495,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_oneui_group"
                 android:orientation="vertical">
 
@@ -508,10 +508,10 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="11dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="11dp">
+                    android:paddingStart="18dp"
+                    android:paddingTop="15dp"
+                    android:paddingEnd="18dp"
+                    android:paddingBottom="15dp">
 
                     <LinearLayout
                         android:layout_width="0dp"
