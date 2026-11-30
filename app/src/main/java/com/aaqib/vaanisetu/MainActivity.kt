@@ -278,7 +278,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateCompactStatus(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || clean == "—") return
-        tvLastStatusLine.text = clean
+        val display = clean.removePrefix("सुनने में त्रुटि:").trim()
+        tvLastStatusLine.text = display
     }
 
     // ---- Custom v8 AMOLED Modal (#14141E, 26dp radius, calm pill buttons) ----
@@ -469,7 +470,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateHeaderTitle() {
         tvHeader.text = when (currentTab) {
             1 -> UiLanguage.t(this, "macrosTitle")
-            2 -> "Settings"
+            2 -> UiLanguage.t(this, "settingsTitle")
             else -> "VaaniSetu"
         }
     }
@@ -506,6 +507,7 @@ class MainActivity : AppCompatActivity() {
         tvRowUiLangTitle.text = UiLanguage.t(this, "settingsLanguage")
         tvRowUiLangValue.text = UiLanguage.label(UiLanguage.get(this))
         tvRowGuideTitle.text = UiLanguage.t(this, "helpTitle")
+        tvRowGuideSub.text = UiLanguage.t(this, "guideSub")
 
         refreshSpeechButtons()
         refreshAccessibilityStatus()
@@ -548,13 +550,13 @@ class MainActivity : AppCompatActivity() {
     private fun refreshPackStatus() {
         OfflinePackChecker.check(this) { status ->
             runOnUiThread {
-                tvPackTitle.text = "Offline Hindi Pack"
+                tvPackTitle.text = UiLanguage.t(this, "packTitle")
                 if (status.isHindiInstalled) {
-                    tvPackValue.text = "Installed (hi-IN ready)"
-                    tvPackAction.text = "Check"
+                    tvPackValue.text = UiLanguage.t(this, "packInstalled")
+                    tvPackAction.text = UiLanguage.t(this, "packCheck")
                 } else {
-                    tvPackValue.text = "Not installed"
-                    tvPackAction.text = "Install"
+                    tvPackValue.text = UiLanguage.t(this, "packNotInstalled")
+                    tvPackAction.text = UiLanguage.t(this, "packInstall")
                 }
             }
         }
@@ -565,7 +567,7 @@ class MainActivity : AppCompatActivity() {
         cardAccessibility.visibility = if (enabled) View.GONE else View.VISIBLE
         tvAccessibilityStatus.text = UiLanguage.t(this, "a11yCardTitle")
         btnAccessibility.text = UiLanguage.t(this, "a11yCardButton")
-        tvRowAccessibilityValue.text = if (enabled) "On" else "Off"
+        tvRowAccessibilityValue.text = UiLanguage.t(this, if (enabled) "a11yOn" else "a11yOff")
         tvRowAccessibilityValue.setTextColor(
             Color.parseColor(if (enabled) "#8FA8FF" else "#8A94A6")
         )

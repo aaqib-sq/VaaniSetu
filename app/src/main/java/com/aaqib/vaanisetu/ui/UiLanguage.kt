@@ -3,9 +3,8 @@ package com.aaqib.vaanisetu.ui
 import android.content.Context
 
 /**
- * App UI Language — sirf UI labels badalti hai, speech recognition /
- * parser ko kabhi nahi chhooti. Default English (Stage C spec).
- * Pasand `vaanisetu_prefs` mein save hoti hai.
+ * App UI Language — changes ALL visible UI labels, pill messages, and speech error messages.
+ * NEVER alters speech recognition language or command parser. Default: English.
  */
 object UiLanguage {
 
@@ -31,41 +30,45 @@ object UiLanguage {
         else -> "English"
     }
 
-    /** Key ka label, maujooda UI bhasha mein. */
     fun t(context: Context, key: String): String {
         val lang = get(context)
         return STRINGS[key]?.get(lang) ?: STRINGS[key]?.get(ENGLISH) ?: key
     }
 
     private val STRINGS: Map<String, Map<String, String>> = mapOf(
-        "subHeader" to mapOf(
-            ENGLISH to "Offline Hindi voice engine",
-            HINGLISH to "Offline Hindi voice engine",
-            HINDI to "ऑफलाइन हिंदी वॉइस इंजन"
+        "settingsTitle" to mapOf(
+            ENGLISH to "Settings",
+            HINGLISH to "Settings",
+            HINDI to "सेटिंग्स"
         ),
         "a11yCardTitle" to mapOf(
             ENGLISH to "Accessibility is off",
             HINGLISH to "Accessibility band hai",
             HINDI to "Accessibility बंद है"
         ),
-        "a11yCardText" to mapOf(
-            ENGLISH to "Turn on Accessibility to use voice commands.",
-            HINGLISH to "Voice command chalane ke liye Accessibility chalu karo.",
-            HINDI to "वॉइस कमांड चलाने के लिए Accessibility चालू करें।"
-        ),
         "a11yCardButton" to mapOf(
-            ENGLISH to "Turn on Accessibility",
-            HINGLISH to "Accessibility chalu karo",
-            HINDI to "Accessibility चालू करें"
+            ENGLISH to "Turn on",
+            HINGLISH to "Chalu karo",
+            HINDI to "चालू करें"
         ),
         "a11ySettingsButton" to mapOf(
             ENGLISH to "Accessibility settings",
             HINGLISH to "Accessibility settings",
             HINDI to "Accessibility सेटिंग्स"
         ),
+        "a11yOn" to mapOf(
+            ENGLISH to "On",
+            HINGLISH to "Chalu",
+            HINDI to "चालू"
+        ),
+        "a11yOff" to mapOf(
+            ENGLISH to "Off",
+            HINGLISH to "Band",
+            HINDI to "बंद"
+        ),
         "tapToSpeak" to mapOf(
             ENGLISH to "Tap to speak",
-            HINGLISH to "Bolne ke liye tap karo",
+            HINGLISH to "Bolne ke liye tap karein",
             HINDI to "बोलने के लिए टैप करें"
         ),
         "listening" to mapOf(
@@ -73,54 +76,59 @@ object UiLanguage {
             HINGLISH to "Sun raha hai...",
             HINDI to "सुन रहा है..."
         ),
-        "liveLabel" to mapOf(
-            ENGLISH to "Heard live:",
-            HINGLISH to "Live suna:",
-            HINDI to "लाइव सुना जा रहा टेक्स्ट:"
+        "pillListening" to mapOf(
+            ENGLISH to "Listening...",
+            HINGLISH to "Sun raha hai...",
+            HINDI to "सुन रहा है..."
         ),
-        "finalLabel" to mapOf(
-            ENGLISH to "Last command:",
-            HINGLISH to "Aakhri command:",
-            HINDI to "अंतिम पहचाना गया कमांड:"
+        "pillStopped" to mapOf(
+            ENGLISH to "VaaniSetu listening off",
+            HINGLISH to "VaaniSetu sunna band",
+            HINDI to "VaaniSetu सुनना बंद"
         ),
-        "logLabel" to mapOf(
-            ENGLISH to "Command log:",
-            HINGLISH to "Command log:",
-            HINDI to "कमांड लॉग (स्टेप-बाई-स्टेप):"
+        "pillHeardPrefix" to mapOf(
+            ENGLISH to "Heard: ",
+            HINGLISH to "Suna: ",
+            HINDI to "सुना: "
+        ),
+        "pillAllDone" to mapOf(
+            ENGLISH to "Done ✓",
+            HINGLISH to "Ho gaya ✓",
+            HINDI to "सभी स्टेप पूरे ✓"
         ),
         "macrosTitle" to mapOf(
             ENGLISH to "Macros",
             HINGLISH to "Macros",
-            HINDI to "मैक्रो"
+            HINDI to "मैक्रोज़"
         ),
         "macroEmpty" to mapOf(
-            ENGLISH to "No macros yet. Tap + to add one.",
-            HINGLISH to "Abhi koi macro nahi hai. + dabakar jodo.",
-            HINDI to "अभी कोई मैक्रो नहीं है। + दबाकर जोड़ें।"
+            ENGLISH to "No macros yet. Tap + below to add one.",
+            HINGLISH to "Abhi koi macro nahi hai. Neeche + dabakar jodein.",
+            HINDI to "अभी कोई मैक्रो नहीं है। नीचे + दबाकर जोड़ें।"
         ),
         "macroDialogTitle" to mapOf(
-            ENGLISH to "New macro",
-            HINGLISH to "Naya macro",
+            ENGLISH to "New Macro",
+            HINGLISH to "Naya Macro",
             HINDI to "नया मैक्रो"
         ),
         "macroTriggerHint" to mapOf(
-            ENGLISH to "Macro name, e.g. Morning news",
-            HINGLISH to "Macro naam, jaise Morning news",
-            HINDI to "मैक्रो नाम, जैसे: मॉर्निंग न्यूज़"
+            ENGLISH to "Trigger phrase (e.g. Good Morning)",
+            HINGLISH to "Trigger naam (jaise Good Morning)",
+            HINDI to "ट्रिगर नाम (जैसे: गुड मॉर्निंग)"
         ),
         "macroCommandHint" to mapOf(
-            ENGLISH to "Command, e.g. open YouTube then press search",
-            HINGLISH to "Command, jaise YouTube kholo phir search dabao",
-            HINDI to "कमांड, जैसे: यूट्यूब खोलो फिर सर्च दबाओ"
+            ENGLISH to "Command chain (e.g. YouTube kholo fir search dabao)",
+            HINGLISH to "Command chain (jaise YouTube kholo fir search dabao)",
+            HINDI to "कमांड (जैसे: यूट्यूब खोलो फिर सर्च दबाओ)"
         ),
         "macroSave" to mapOf(
             ENGLISH to "Save",
-            HINGLISH to "Save karo",
+            HINGLISH to "Save",
             HINDI to "सेव करें"
         ),
         "macroCancel" to mapOf(
             ENGLISH to "Cancel",
-            HINGLISH to "Radd karo",
+            HINGLISH to "Cancel",
             HINDI to "रद्द करें"
         ),
         "macroDeleteTitle" to mapOf(
@@ -129,103 +137,103 @@ object UiLanguage {
             HINDI to "मैक्रो हटाएं?"
         ),
         "macroDeleteMsg" to mapOf(
-            ENGLISH to "Delete \"%s\"?",
-            HINGLISH to "\"%s\" hatayein?",
-            HINDI to "\"%s\" हटाएं?"
+            ENGLISH to "Delete "%s"?",
+            HINGLISH to ""%s" hatayein?",
+            HINDI to ""%s" हटाएं?"
         ),
         "macroDeleteYes" to mapOf(
             ENGLISH to "Delete",
             HINGLISH to "Hatayein",
             HINDI to "हटाएं"
         ),
-        "testBtn" to mapOf(
-            ENGLISH to "Test",
-            HINGLISH to "Test",
-            HINDI to "टेस्ट"
-        ),
         "helpTitle" to mapOf(
-            ENGLISH to "Sample commands",
-            HINGLISH to "Sample commands",
-            HINDI to "नमूना कमांड"
+            ENGLISH to "Voice Command Guide",
+            HINGLISH to "Kya Bol Sakte Hain?",
+            HINDI to "वॉइस कमांड गाइड"
+        ),
+        "guideSub" to mapOf(
+            ENGLISH to "Hindi & Hinglish examples",
+            HINGLISH to "Hindi aur Hinglish examples",
+            HINDI to "हिंदी और हिंग्लिश उदाहरण"
         ),
         "helpClose" to mapOf(
             ENGLISH to "Close",
-            HINGLISH to "Band karo",
+            HINGLISH to "Band karein",
             HINDI to "बंद करें"
-        ),
-        "settingsService" to mapOf(
-            ENGLISH to "Service & Speech",
-            HINGLISH to "Service aur Speech",
-            HINDI to "सेवा और स्पीच"
-        ),
-        "settingsBehavior" to mapOf(
-            ENGLISH to "Behavior",
-            HINGLISH to "Behavior",
-            HINDI to "व्यवहार"
         ),
         "settingsLanguage" to mapOf(
             ENGLISH to "App Language",
-            HINGLISH to "App bhasha",
+            HINGLISH to "App ki Bhasha",
             HINDI to "ऐप की भाषा"
         ),
         "continuous" to mapOf(
             ENGLISH to "Continuous Listening",
-            HINGLISH to "Lagatar sunna",
+            HINGLISH to "Lagatar Sunna",
             HINDI to "लगातार सुनना"
         ),
         "numberBadges" to mapOf(
             ENGLISH to "Number Badges",
-            HINGLISH to "Number badges",
+            HINGLISH to "Number Badges",
             HINDI to "नंबर बैज"
         ),
         "pillSwitch" to mapOf(
             ENGLISH to "Feedback Pill",
-            HINGLISH to "Feedback pill",
+            HINGLISH to "Feedback Pill",
             HINDI to "फीडबैक पिल"
         ),
-        "packReady" to mapOf(
-            ENGLISH to "On-device Hindi pack ready ✓",
-            HINGLISH to "On-device Hindi pack taiyaar hai ✓",
-            HINDI to "ऑन-डिवाइस हिंदी पैक तैयार है ✓"
+        "packTitle" to mapOf(
+            ENGLISH to "Offline Hindi Pack",
+            HINGLISH to "Offline Hindi Pack",
+            HINDI to "ऑफलाइन हिंदी पैक"
         ),
-        "packDownload" to mapOf(
-            ENGLISH to "Download / check Hindi pack",
-            HINGLISH to "Hindi pack download / check karo",
-            HINDI to "ऑन-डिवाइस हिंदी पैक डाउनलोड / जांचें"
+        "packInstalled" to mapOf(
+            ENGLISH to "Installed (hi-IN ready)",
+            HINGLISH to "Installed hai (hi-IN ready)",
+            HINDI to "इंस्टॉल है (hi-IN तैयार)"
+        ),
+        "packNotInstalled" to mapOf(
+            ENGLISH to "Not installed",
+            HINGLISH to "Install nahi hai",
+            HINDI to "इंस्टॉल नहीं है"
+        ),
+        "packCheck" to mapOf(
+            ENGLISH to "Check",
+            HINGLISH to "Check",
+            HINDI to "जांचें"
+        ),
+        "packInstall" to mapOf(
+            ENGLISH to "Install",
+            HINGLISH to "Install",
+            HINDI to "इंस्टॉल"
         ),
         "enginePrefix" to mapOf(
-            ENGLISH to "Speech Engine: ",
-            HINGLISH to "Speech Engine: ",
-            HINDI to "स्पीच इंजन: "
+            ENGLISH to "Speech Engine",
+            HINGLISH to "Speech Engine",
+            HINDI to "स्पीच इंजन"
         ),
         "langPrefix" to mapOf(
-            ENGLISH to "Language Mode: ",
-            HINGLISH to "Bhasha Mode: ",
-            HINDI to "भाषा मोड: "
-        ),
-        "uiLangPrefix" to mapOf(
-            ENGLISH to "App Language: ",
-            HINGLISH to "App bhasha: ",
-            HINDI to "ऐप की भाषा: "
+            ENGLISH to "Voice Recognition",
+            HINGLISH to "Voice Recognition",
+            HINDI to "वॉइस पहचान भाषा"
         ),
         "enginePickerTitle" to mapOf(
             ENGLISH to "Choose speech engine",
-            HINGLISH to "Speech engine chuno",
+            HINGLISH to "Speech engine chunein",
             HINDI to "स्पीच इंजन चुनें"
         ),
         "langPickerTitle" to mapOf(
-            ENGLISH to "Choose language mode",
-            HINGLISH to "Bhasha mode chuno",
-            HINDI to "भाषा मोड चुनें"
+            ENGLISH to "Choose voice language",
+            HINGLISH to "Voice language chunein",
+            HINDI to "वॉइस भाषा चुनें"
         ),
         "uiLangPickerTitle" to mapOf(
             ENGLISH to "Choose app language",
-            HINGLISH to "App bhasha chuno",
+            HINGLISH to "App ki bhasha chunein",
             HINDI to "ऐप की भाषा चुनें"
         ),
         "cancelBtn" to mapOf(
             ENGLISH to "Cancel",
-            HINGLISH to "Radd karo",
+            HINGLISH to "Cancel",
             HINDI to "रद्द करें"
         ),
         "gateMicTitle" to mapOf(
@@ -234,39 +242,105 @@ object UiLanguage {
             HINDI to "माइक की अनुमति दें"
         ),
         "gateMicMsg" to mapOf(
-            ENGLISH to "VaaniSetu runs your phone by voice — it needs the microphone.",
+            ENGLISH to "VaaniSetu runs your phone by voice — it needs microphone access.",
             HINGLISH to "VaaniSetu bolkar phone chalata hai — iske liye mic ki anumati chahiye.",
-            HINDI to "वाणीसेतु बोलकर फोन चलाता है — इसके लिए माइक की अनुमति चाहिए।"
+            HINDI to "VaaniSetu बोलकर फोन चलाता है — इसके लिए माइक की अनुमति चाहिए।"
         ),
         "gateA11yTitle" to mapOf(
             ENGLISH to "Turn on VaaniSetu",
-            HINGLISH to "VaaniSetu chalu karo",
-            HINDI to "वाणीसेतु चालू करें"
+            HINGLISH to "VaaniSetu chalu karein",
+            HINDI to "VaaniSetu चालू करें"
         ),
         "gateA11yMsg" to mapOf(
-            ENGLISH to "Turn on VaaniSetu — tap OK to allow it in Accessibility.",
-            HINGLISH to "VaaniSetu chalu karo — OK dabakar Accessibility mein anumati dein.",
-            HINDI to "वाणीसेतु चालू करें — OK दबाकर Accessibility में अनुमति दें"
+            ENGLISH to "Tap Allow to enable VaaniSetu in Accessibility settings.",
+            HINGLISH to "Allow dabakar Accessibility settings mein VaaniSetu chalu karein.",
+            HINDI to "Accessibility सेटिंग्स में VaaniSetu चालू करने के लिए अनुमति दें।"
         ),
         "okAllow" to mapOf(
-            ENGLISH to "OK (Allow)",
-            HINGLISH to "OK (Anumati dein)",
-            HINDI to "OK (अनुमति दें)"
+            ENGLISH to "Allow",
+            HINGLISH to "Allow",
+            HINDI to "अनुमति दें"
         ),
         "a11yDialogTitle" to mapOf(
             ENGLISH to "Turn on VaaniSetu",
-            HINGLISH to "VaaniSetu chalu karo",
-            HINDI to "वाणीसेतु चालू करें"
+            HINGLISH to "VaaniSetu chalu karein",
+            HINDI to "VaaniSetu चालू करें"
         ),
         "a11yDialogMsg" to mapOf(
-            ENGLISH to "Voice commands need Accessibility. Tap OK to allow it.",
-            HINGLISH to "Voice command ke liye Accessibility chahiye. OK dabakar anumati dein.",
-            HINDI to "वॉइस कमांड चलाने के लिए Accessibility चालू करना होगा। OK दबाकर Accessibility में अनुमति दें।"
+            ENGLISH to "Voice commands need Accessibility permission. Tap OK to open settings.",
+            HINGLISH to "Voice commands ke liye Accessibility chahiye. OK dabakar settings kholein.",
+            HINDI to "वॉइस कमांड चलाने के लिए Accessibility अनुमति चाहिए। सेटिंग्स खोलने के लिए OK दबाएं।"
         ),
         "okBtn" to mapOf(
             ENGLISH to "OK",
             HINGLISH to "OK",
             HINDI to "OK"
+        ),
+        // Speech Engine localized errors
+        "errNoRecognition" to mapOf(
+            ENGLISH to "Speech recognition is not available on this device.",
+            HINGLISH to "Is phone mein Speech Recognition uplabdh nahi hai.",
+            HINDI to "फोन में Speech Recognition उपलब्ध नहीं है।"
+        ),
+        "errAudio" to mapOf(
+            ENGLISH to "Audio recording error.",
+            HINGLISH to "Audio record karne mein samasya aayi.",
+            HINDI to "ऑडियो रिकॉर्ड करने में समस्या आई।"
+        ),
+        "errClient" to mapOf(
+            ENGLISH to "Speech client error.",
+            HINGLISH to "Speech client error aaya.",
+            HINDI to "क्लाइंट स्तर पर त्रुटि हुई।"
+        ),
+        "errPermission" to mapOf(
+            ENGLISH to "Microphone permission is required.",
+            HINGLISH to "Mic ki anumati zaroori hai.",
+            HINDI to "माइक की अनुमति आवश्यक है।"
+        ),
+        "errOffline" to mapOf(
+            ENGLISH to "Offline pack missing or network error.",
+            HINGLISH to "Offline pack nahi mila ya network error hai.",
+            HINDI to "ऑफलाइन पैक नहीं मिला या नेटवर्क त्रुटि हुई।"
+        ),
+        "errNoMatch" to mapOf(
+            ENGLISH to "Didn't catch that, please speak clearly.",
+            HINGLISH to "Awaaz samajh nahi aayi, thoda saaf bolein.",
+            HINDI to "कोई आवाज़ समझ नहीं आई, थोड़ा साफ और पास से बोलें।"
+        ),
+        "errBusy" to mapOf(
+            ENGLISH to "Speech engine is busy, retrying...",
+            HINGLISH to "Speech engine busy hai, dobara koshish kar raha hai...",
+            HINDI to "स्पीच इंजन व्यस्त है, एक सेकंड बाद प्रयास करें।"
+        ),
+        "errServer" to mapOf(
+            ENGLISH to "Speech service error.",
+            HINGLISH to "Speech service error aaya.",
+            HINDI to "स्पीच सर्विस से त्रुटि मिली।"
+        ),
+        "errTimeout" to mapOf(
+            ENGLISH to "No speech heard.",
+            HINGLISH to "Koi awaaz sunai nahi di.",
+            HINDI to "कोई आवाज़ सुनाई नहीं दी।"
+        ),
+        "errDisconnected" to mapOf(
+            ENGLISH to "Reconnecting speech service...",
+            HINGLISH to "Speech service dobara connect ho rahi hai...",
+            HINDI to "कनेक्शन टूट गया है, फिर से प्रयास कर रहा हूँ।"
+        ),
+        "errLangUnsupported" to mapOf(
+            ENGLISH to "Hindi (hi-IN) is not supported on this engine.",
+            HINGLISH to "Is engine mein Hindi (hi-IN) supported nahi hai.",
+            HINDI to "इस इंजन में हिंदी (hi-IN) समर्थित नहीं है।"
+        ),
+        "errLangUnavailable" to mapOf(
+            ENGLISH to "Offline Hindi pack not downloaded. Check Settings.",
+            HINGLISH to "Offline Hindi pack download nahi hai. Settings check karein.",
+            HINDI to "ऑन-डिवाइस हिंदी पैक डाउनलोड नहीं है। सेटिंग्स जांचें।"
+        ),
+        "errGeneric" to mapOf(
+            ENGLISH to "Speech error (code %d)",
+            HINGLISH to "Speech error (code %d)",
+            HINDI to "अज्ञात त्रुटि (कोड: %d)"
         )
     )
 }

@@ -2,8 +2,10 @@ package com.aaqib.vaanisetu.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -12,7 +14,6 @@ import android.graphics.SweepGradient
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.LinearInterpolator
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -27,11 +28,32 @@ class DottedOrbView @JvmOverloads constructor(
     private var isActive = true
     private var elapsedMs = 0f
 
-    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val innerHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val density = resources.displayMetrics.density
+
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        maskFilter = BlurMaskFilter(22f * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val innerBottomGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val innerTopSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+    }
+    private val dotGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        maskFilter = BlurMaskFilter(4f * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
 
     private val sweepMatrix = Matrix()
     private var lastW = 0
@@ -46,6 +68,11 @@ class DottedOrbView @JvmOverloads constructor(
             elapsedMs = it.animatedValue as Float
             invalidate()
         }
+    }
+
+    init {
+        // Software layer ensures BlurMaskFilter renders a true soft CSS-like glow on all devices.
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
     fun setActive(active: Boolean) {
@@ -93,8 +120,8 @@ class DottedOrbView @JvmOverloads constructor(
         val cx = w / 2f
         val cy = h / 2f
         val size = min(w, h).toFloat()
-        val ringRadius = size * 0.36f
-        val innerRadius = ringRadius - (resources.displayMetrics.density * 1.5f)
+        val ringRadius = size * 0.34f
+        val innerRadius = ringRadius - (1.5f * density)
 
         if (w != lastW || h != lastH || sweepShader == null) {
             lastW = w
@@ -107,64 +134,69 @@ class DottedOrbView @JvmOverloads constructor(
                     Color.parseColor("#1E1B4B"),
                     Color.parseColor("#0F3DD6")
                 ),
-                floatArrayOf(0f, 0.33f, 0.66f, 1f)
+                floatArrayOf(0f, 0.35f, 0.70f, 1f)
             )
-            ringPaint.shader = android.graphics.LinearGradient(
+            ringPaint.shader = LinearGradient(
                 cx - ringRadius, cy - ringRadius, cx + ringRadius, cy + ringRadius,
                 intArrayOf(
-                    Color.argb(82, 143, 168, 255),
-                    Color.argb(140, 15, 61, 214),
-                    Color.argb(115, 123, 97, 255)
+                    Color.argb(90, 143, 168, 255),
+                    Color.argb(150, 15, 61, 214),
+                    Color.argb(120, 123, 97, 255)
                 ),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
             innerPaint.shader = RadialGradient(
-                cx - innerRadius * 0.36f, cy - innerRadius * 0.48f, innerRadius * 1.45f,
+                cx - innerRadius * 0.34f, cy - innerRadius * 0.42f, innerRadius * 1.48f,
                 intArrayOf(
-                    Color.parseColor("#1C1E33"),
+                    Color.parseColor("#1E2038"),
                     Color.parseColor("#0D0E18"),
-                    Color.parseColor("#07070D")
+                    Color.parseColor("#06060B")
                 ),
-                floatArrayOf(0f, 0.72f, 1f),
+                floatArrayOf(0f, 0.70f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            innerBottomGlowPaint.shader = RadialGradient(
+                cx, cy + innerRadius * 0.65f, innerRadius * 0.95f,
+                intArrayOf(
+                    Color.argb(72, 15, 61, 214),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            innerTopSheenPaint.shader = LinearGradient(
+                cx, cy - innerRadius, cx, cy + innerRadius,
+                intArrayOf(
+                    Color.argb(56, 255, 255, 255),
+                    Color.argb(10, 255, 255, 255),
+                    Color.argb(40, 15, 61, 214)
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
 
-        // 1. Rotating cobalt-violet ambient glow halo behind the orb
+        // 1. Soft Blurred Rotating Cobalt-Violet Ambient Glow (matches CSS filter: blur(12px))
         val spinDeg = (elapsedMs / 4000f) * 360f % 360f
         sweepMatrix.setRotate(spinDeg, cx, cy)
         sweepShader?.setLocalMatrix(sweepMatrix)
-        haloPaint.shader = sweepShader
-        haloPaint.alpha = if (isListening) 160 else 58
-        canvas.drawCircle(cx, cy, ringRadius * 1.24f, haloPaint)
+        glowPaint.shader = sweepShader
+        glowPaint.alpha = if (isListening) 215 else 95
+        canvas.drawCircle(cx, cy, ringRadius * 1.04f, glowPaint)
 
-        // Soft fade mask around halo edge so it looks blurred like CSS filter: blur(12px)
-        haloPaint.shader = RadialGradient(
-            cx, cy, ringRadius * 1.26f,
-            intArrayOf(
-                Color.TRANSPARENT,
-                Color.argb(if (isListening) 90 else 45, 15, 61, 214),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0.72f, 0.86f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, ringRadius * 1.26f, haloPaint)
-
-        // 2. 1.5dp gradient outer border ring
+        // 2. Razor-thin 1.5dp Gradient Outer Border Ring
         canvas.drawCircle(cx, cy, ringRadius, ringPaint)
 
-        // 3. Dark frosted glass inner circle
+        // 3. Deep Frosted Glass Inner Circle + Inner Depth Shadows
         canvas.drawCircle(cx, cy, innerRadius, innerPaint)
-        innerHighlightPaint.strokeWidth = resources.displayMetrics.density * 1f
-        innerHighlightPaint.color = Color.argb(36, 255, 255, 255)
-        canvas.drawCircle(cx, cy, innerRadius - 1f, innerHighlightPaint)
+        canvas.drawCircle(cx, cy, innerRadius, innerBottomGlowPaint)
+        canvas.drawCircle(cx, cy, innerRadius - 0.8f * density, innerTopSheenPaint)
 
-        // 4. 16-Dot Orb inside (exact drawOrb() math from v8 HTML)
+        // 4. 16-Dot Orb inside (exact v8 math)
         val dotCount = 16
         val baseRadius = innerRadius * 0.48f
-        val dotSize = innerRadius * 0.048f
+        val dotSize = innerRadius * 0.047f
 
         for (i in 0 until dotCount) {
             val frac = i.toFloat() / dotCount
@@ -184,18 +216,25 @@ class DottedOrbView @JvmOverloads constructor(
                 val breath = sin(elapsedMs * 0.002f + i * 0.4f)
                 radius = baseRadius + breath * (baseRadius * 0.06f)
                 r = dotSize
-                alpha = 0.40f + 0.25f * ((breath + 1f) / 2f)
+                alpha = 0.42f + 0.25f * ((breath + 1f) / 2f)
             }
 
             val x = cx + cos(angle) * radius
             val y = cy + sin(angle) * radius
 
             val aInt = (alpha.coerceIn(0f, 1f) * 255).toInt()
-            dotPaint.color = when (i % 3) {
-                0 -> Color.argb(aInt, 143, 168, 255) // #8FA8FF Ice-Blue
-                1 -> Color.argb(aInt, 123, 97, 255)  // #7B61FF Violet
-                else -> Color.argb(((alpha + 0.2f).coerceAtMost(1f) * 255).toInt(), 15, 61, 214) // #0F3DD6 Cobalt
+            val color = when (i % 3) {
+                0 -> Color.argb(aInt, 143, 168, 255)
+                1 -> Color.argb(aInt, 123, 97, 255)
+                else -> Color.argb(((alpha + 0.2f).coerceAtMost(1f) * 255).toInt(), 15, 61, 214)
             }
+
+            if (isListening) {
+                dotGlowPaint.color = color
+                dotGlowPaint.alpha = (aInt * 0.55f).toInt()
+                canvas.drawCircle(x, y, r * 1.45f, dotGlowPaint)
+            }
+            dotPaint.color = color
             canvas.drawCircle(x, y, r, dotPaint)
         }
     }
