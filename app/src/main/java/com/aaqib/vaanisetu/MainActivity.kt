@@ -40,12 +40,13 @@ import com.aaqib.vaanisetu.voice.OfflinePackChecker
 import com.aaqib.vaanisetu.voice.SpeechEngineConfig
 
 /**
- * Stage C Minimal AMOLED UI — 3 tabs (Mic | Macros | Settings) + slim
- * floating bottom nav pill + custom AMOLED Permission Gate & dialogs.
+ * VaaniSetu Stage C Minimal AMOLED UI — Exact 1:1 match with v8 HTML design.
+ * Keeps all backend/speech/macro/service hooks intact.
  */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var rootLayout: LinearLayout
+    private lateinit var rootLayout: FrameLayout
+    private lateinit var tvHeader: TextView
     private lateinit var btnHelp: ImageButton
     private lateinit var tabMic: ScrollView
     private lateinit var tabMacros: FrameLayout
@@ -56,27 +57,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var orbView: DottedOrbView
     private lateinit var tvListeningState: TextView
     private lateinit var tvLastStatusLine: TextView
-    private lateinit var tvMacrosTitle: TextView
     private lateinit var llMacroList: LinearLayout
     private lateinit var btnAddMacro: ImageButton
-    private lateinit var tvSettingsServiceTitle: TextView
-    private lateinit var tvSettingsBehaviorTitle: TextView
-    private lateinit var tvSettingsLanguageTitle: TextView
-    private lateinit var rowAccessibilitySettings: LinearLayout
-    private lateinit var tvRowAccessibilityTitle: TextView
-    private lateinit var tvRowAccessibilityValue: TextView
     private lateinit var rowSpeechEngine: LinearLayout
     private lateinit var tvRowEngineTitle: TextView
     private lateinit var tvRowEngineValue: TextView
     private lateinit var rowLanguageMode: LinearLayout
     private lateinit var tvRowLangTitle: TextView
     private lateinit var tvRowLangValue: TextView
-    private lateinit var rowPackStatus: LinearLayout
-    private lateinit var tvPackTitle: TextView
-    private lateinit var tvPackValue: TextView
     private lateinit var rowUiLanguage: LinearLayout
     private lateinit var tvRowUiLangTitle: TextView
     private lateinit var tvRowUiLangValue: TextView
+    private lateinit var rowPackStatus: LinearLayout
+    private lateinit var tvPackTitle: TextView
+    private lateinit var tvPackValue: TextView
+    private lateinit var tvPackAction: TextView
+    private lateinit var rowAccessibilitySettings: LinearLayout
+    private lateinit var tvRowAccessibilityTitle: TextView
+    private lateinit var tvRowAccessibilityValue: TextView
+    private lateinit var rowGuide: LinearLayout
+    private lateinit var tvRowGuideTitle: TextView
+    private lateinit var tvRowGuideSub: TextView
     private lateinit var swContinuous: Switch
     private lateinit var swNumberBadges: Switch
     private lateinit var swFeedbackPill: Switch
@@ -87,7 +88,6 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = 0
     private var autoStartAfterSettings = false
     private var permissionGateDialog: Dialog? = null
-    private var lastCommandText: String = ""
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -123,6 +123,7 @@ class MainActivity : AppCompatActivity() {
             windowInsets
         }
 
+        tvHeader = findViewById(R.id.tvHeader)
         btnHelp = findViewById(R.id.btnHelp)
         tabMic = findViewById(R.id.tabMic)
         tabMacros = findViewById(R.id.tabMacros)
@@ -133,27 +134,27 @@ class MainActivity : AppCompatActivity() {
         orbView = findViewById(R.id.orbView)
         tvListeningState = findViewById(R.id.tvListeningState)
         tvLastStatusLine = findViewById(R.id.tvLastStatusLine)
-        tvMacrosTitle = findViewById(R.id.tvMacrosTitle)
         llMacroList = findViewById(R.id.llMacroList)
         btnAddMacro = findViewById(R.id.btnAddMacro)
-        tvSettingsServiceTitle = findViewById(R.id.tvSettingsServiceTitle)
-        tvSettingsBehaviorTitle = findViewById(R.id.tvSettingsBehaviorTitle)
-        tvSettingsLanguageTitle = findViewById(R.id.tvSettingsLanguageTitle)
-        rowAccessibilitySettings = findViewById(R.id.rowAccessibilitySettings)
-        tvRowAccessibilityTitle = findViewById(R.id.tvRowAccessibilityTitle)
-        tvRowAccessibilityValue = findViewById(R.id.tvRowAccessibilityValue)
         rowSpeechEngine = findViewById(R.id.rowSpeechEngine)
         tvRowEngineTitle = findViewById(R.id.tvRowEngineTitle)
         tvRowEngineValue = findViewById(R.id.tvRowEngineValue)
         rowLanguageMode = findViewById(R.id.rowLanguageMode)
         tvRowLangTitle = findViewById(R.id.tvRowLangTitle)
         tvRowLangValue = findViewById(R.id.tvRowLangValue)
-        rowPackStatus = findViewById(R.id.rowPackStatus)
-        tvPackTitle = findViewById(R.id.tvPackTitle)
-        tvPackValue = findViewById(R.id.tvPackValue)
         rowUiLanguage = findViewById(R.id.rowUiLanguage)
         tvRowUiLangTitle = findViewById(R.id.tvRowUiLangTitle)
         tvRowUiLangValue = findViewById(R.id.tvRowUiLangValue)
+        rowPackStatus = findViewById(R.id.rowPackStatus)
+        tvPackTitle = findViewById(R.id.tvPackTitle)
+        tvPackValue = findViewById(R.id.tvPackValue)
+        tvPackAction = findViewById(R.id.tvPackAction)
+        rowAccessibilitySettings = findViewById(R.id.rowAccessibilitySettings)
+        tvRowAccessibilityTitle = findViewById(R.id.tvRowAccessibilityTitle)
+        tvRowAccessibilityValue = findViewById(R.id.tvRowAccessibilityValue)
+        rowGuide = findViewById(R.id.rowGuide)
+        tvRowGuideTitle = findViewById(R.id.tvRowGuideTitle)
+        tvRowGuideSub = findViewById(R.id.tvRowGuideSub)
         swContinuous = findViewById(R.id.swContinuous)
         swNumberBadges = findViewById(R.id.swNumberBadges)
         swFeedbackPill = findViewById(R.id.swFeedbackPill)
@@ -162,6 +163,7 @@ class MainActivity : AppCompatActivity() {
         btnNavSettings = findViewById(R.id.btnNavSettings)
 
         btnHelp.setOnClickListener { showHelpDialog() }
+        rowGuide.setOnClickListener { showHelpDialog() }
         btnNavMic.setOnClickListener { showTab(0) }
         btnNavMacros.setOnClickListener { showTab(1) }
         btnNavSettings.setOnClickListener { showTab(2) }
@@ -276,12 +278,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateCompactStatus(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || clean == "—") return
-        lastCommandText = clean
         tvLastStatusLine.text = clean
-        tvLastStatusLine.visibility = View.VISIBLE
     }
 
-    // ---- Custom AMOLED Dialog Builder (replaces old Android system popups) ----
+    // ---- Custom v8 AMOLED Modal (#14141E, 26dp radius, calm pill buttons) ----
 
     private fun showAmoledActionDialog(
         title: String,
@@ -290,6 +290,7 @@ class MainActivity : AppCompatActivity() {
         secondaryLabel: String?,
         cancelable: Boolean = true,
         showLogo: Boolean = false,
+        dangerPrimary: Boolean = false,
         onPrimary: (() -> Unit)? = null,
         onSecondary: (() -> Unit)? = null
     ): Dialog {
@@ -300,16 +301,16 @@ class MainActivity : AppCompatActivity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_dialog_amoled)
-            setPadding(dp(24), dp(24), dp(24), dp(20))
+            setBackgroundResource(R.drawable.bg_modal_v8)
+            setPadding(dp(22), dp(22), dp(22), dp(20))
         }
 
         if (showLogo) {
             val icon = ImageView(this).apply {
                 setImageResource(R.drawable.ic_launcher_foreground)
-                layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
-                    bottomMargin = dp(12)
+                    bottomMargin = dp(10)
                 }
             }
             card.addView(icon)
@@ -317,8 +318,8 @@ class MainActivity : AppCompatActivity() {
 
         val tvTitle = TextView(this).apply {
             text = title
-            textSize = 18f
-            setTextColor(Color.parseColor("#F4F6FC"))
+            textSize = 15.5f
+            setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = if (showLogo) Gravity.CENTER else Gravity.START
         }
@@ -326,9 +327,9 @@ class MainActivity : AppCompatActivity() {
 
         val tvMsg = TextView(this).apply {
             text = message
-            textSize = 14f
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setTextColor(Color.parseColor("#9AA3BA"))
+            textSize = 13f
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(Color.parseColor("#8A94A6"))
             gravity = if (showLogo) Gravity.CENTER else Gravity.START
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -348,13 +349,14 @@ class MainActivity : AppCompatActivity() {
         if (secondaryLabel != null) {
             val btnSec = TextView(this).apply {
                 text = secondaryLabel
-                textSize = 14f
-                setTextColor(Color.parseColor("#9AA3BA"))
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#94A3B8"))
                 gravity = Gravity.CENTER
-                setBackgroundResource(R.drawable.bg_btn_secondary)
-                setPadding(dp(18), dp(11), dp(18), dp(11))
+                setBackgroundResource(R.drawable.bg_btn_ghost_calm)
+                setPadding(dp(18), dp(9), dp(18), dp(9))
                 layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(10) }
                 setOnClickListener {
                     dialog.dismiss()
@@ -366,17 +368,12 @@ class MainActivity : AppCompatActivity() {
 
         val btnPrim = TextView(this).apply {
             text = primaryLabel
-            textSize = 14f
-            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTextColor(Color.parseColor(if (dangerPrimary) "#FDA4AF" else "#E2E8FF"))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_btn_cobalt_gradient)
-            setPadding(dp(18), dp(11), dp(18), dp(11))
-            layoutParams = LinearLayout.LayoutParams(
-                if (secondaryLabel != null) 0 else LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                if (secondaryLabel != null) 1f else 0f
-            )
+            setBackgroundResource(if (dangerPrimary) R.drawable.bg_btn_danger_calm else R.drawable.bg_btn_primary_calm)
+            setPadding(dp(20), dp(9), dp(20), dp(9))
             setOnClickListener {
                 dialog.dismiss()
                 onPrimary?.invoke()
@@ -398,7 +395,6 @@ class MainActivity : AppCompatActivity() {
         return dialog
     }
 
-    /** Permission-First Gate — sleek AMOLED card for Mic & Accessibility. */
     private fun checkPermissionGate() {
         val hasMic = ContextCompat.checkSelfPermission(
             this, Manifest.permission.RECORD_AUDIO
@@ -448,7 +444,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- Tabs + slim floating bottom nav ----
+    // ---- Tabs + compact centered bottom pill nav ----
 
     private fun showTab(index: Int) {
         currentTab = index
@@ -456,8 +452,8 @@ class MainActivity : AppCompatActivity() {
         tabMacros.visibility = if (index == 1) View.VISIBLE else View.GONE
         tabSettings.visibility = if (index == 2) View.VISIBLE else View.GONE
 
-        val activeTint = Color.parseColor("#F4F6FC")
-        val mutedTint = Color.parseColor("#6C758F")
+        val activeTint = Color.parseColor("#8FA8FF")
+        val mutedTint = Color.parseColor("#6B7280")
 
         btnNavMic.setColorFilter(if (index == 0) activeTint else mutedTint)
         btnNavMacros.setColorFilter(if (index == 1) activeTint else mutedTint)
@@ -466,18 +462,29 @@ class MainActivity : AppCompatActivity() {
         btnNavMic.setBackgroundResource(if (index == 0) R.drawable.bg_nav_active else 0)
         btnNavMacros.setBackgroundResource(if (index == 1) R.drawable.bg_nav_active else 0)
         btnNavSettings.setBackgroundResource(if (index == 2) R.drawable.bg_nav_active else 0)
+
+        updateHeaderTitle()
+    }
+
+    private fun updateHeaderTitle() {
+        tvHeader.text = when (currentTab) {
+            1 -> UiLanguage.t(this, "macrosTitle")
+            2 -> "Settings"
+            else -> "VaaniSetu"
+        }
     }
 
     private fun showHelpDialog() {
+        val msg = "• \"यूट्यूब खोलो\" — Open app\n" +
+            "• \"नंबर दिखाओ\" — Show tap numbers\n" +
+            "• \"नीचे जाओ\" — Scroll down\n" +
+            "• \"नोटिफिकेशन दिखाओ\" — Notifications\n" +
+            "• \"रीसेंट ऐप्स\" — Recent apps\n" +
+            "• \"यूट्यूब बंद करो\" — Close app / Home\n" +
+            "• \"सुनना बंद करो\" — Stop listening"
         showAmoledActionDialog(
             title = UiLanguage.t(this, "helpTitle"),
-            message = """• यूट्यूब खोलो
-• नंबर दिखाओ
-• नीचे जाओ
-• नोटिफिकेशन दिखाओ
-• रीसेंट ऐप्स
-• यूट्यूब बंद करो
-• सुनना बंद करो""",
+            message = msg,
             primaryLabel = UiLanguage.t(this, "helpClose"),
             secondaryLabel = null,
             cancelable = true,
@@ -488,11 +495,7 @@ class MainActivity : AppCompatActivity() {
     // ---- UI Language ----
 
     private fun applyUiLanguage() {
-        tvMacrosTitle.text = UiLanguage.t(this, "macrosTitle")
-        tvSettingsServiceTitle.text = UiLanguage.t(this, "settingsService")
-        tvSettingsBehaviorTitle.text = UiLanguage.t(this, "settingsBehavior")
-        tvSettingsLanguageTitle.text = UiLanguage.t(this, "settingsLanguage")
-
+        updateHeaderTitle()
         swContinuous.text = UiLanguage.t(this, "continuous")
         swNumberBadges.text = UiLanguage.t(this, "numberBadges")
         swFeedbackPill.text = UiLanguage.t(this, "pillSwitch")
@@ -502,6 +505,7 @@ class MainActivity : AppCompatActivity() {
         tvRowLangTitle.text = UiLanguage.t(this, "langPrefix").trim().removeSuffix(":")
         tvRowUiLangTitle.text = UiLanguage.t(this, "settingsLanguage")
         tvRowUiLangValue.text = UiLanguage.label(UiLanguage.get(this))
+        tvRowGuideTitle.text = UiLanguage.t(this, "helpTitle")
 
         refreshSpeechButtons()
         refreshAccessibilityStatus()
@@ -544,13 +548,13 @@ class MainActivity : AppCompatActivity() {
     private fun refreshPackStatus() {
         OfflinePackChecker.check(this) { status ->
             runOnUiThread {
-                tvPackTitle.text = "Hindi Offline Pack"
+                tvPackTitle.text = "Offline Hindi Pack"
                 if (status.isHindiInstalled) {
-                    tvPackValue.text = "Ready ✓"
-                    tvPackValue.setTextColor(Color.parseColor("#8FA8FF"))
+                    tvPackValue.text = "Installed (hi-IN ready)"
+                    tvPackAction.text = "Check"
                 } else {
-                    tvPackValue.text = "Download"
-                    tvPackValue.setTextColor(Color.parseColor("#7B61FF"))
+                    tvPackValue.text = "Not installed"
+                    tvPackAction.text = "Install"
                 }
             }
         }
@@ -563,11 +567,9 @@ class MainActivity : AppCompatActivity() {
         btnAccessibility.text = UiLanguage.t(this, "a11yCardButton")
         tvRowAccessibilityValue.text = if (enabled) "On" else "Off"
         tvRowAccessibilityValue.setTextColor(
-            Color.parseColor(if (enabled) "#8FA8FF" else "#8C95AD")
+            Color.parseColor(if (enabled) "#8FA8FF" else "#8A94A6")
         )
     }
-
-    // ---- Speech engine + language mode ----
 
     private fun refreshSpeechButtons() {
         tvRowEngineValue.text = SpeechEngineConfig.engineLabel(
@@ -615,8 +617,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ---- Behavior switches ----
-
     private fun refreshContinuousSwitch() {
         val enabled = VaaniAccessibilityService.isContinuousEnabled(this)
         if (swContinuous.isChecked != enabled) swContinuous.isChecked = enabled
@@ -632,7 +632,7 @@ class MainActivity : AppCompatActivity() {
         if (swFeedbackPill.isChecked != enabled) swFeedbackPill.isChecked = enabled
     }
 
-    // ---- Custom macros ----
+    // ---- Macros ----
 
     private fun showAddMacroDialog() {
         val dialog = Dialog(this)
@@ -641,23 +641,25 @@ class MainActivity : AppCompatActivity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_dialog_amoled)
-            setPadding(dp(22), dp(22), dp(22), dp(18))
+            setBackgroundResource(R.drawable.bg_modal_v8)
+            setPadding(dp(20), dp(22), dp(20), dp(20))
         }
 
         val tvTitle = TextView(this).apply {
             text = UiLanguage.t(this@MainActivity, "macroDialogTitle")
-            textSize = 18f
-            setTextColor(Color.parseColor("#F4F6FC"))
+            textSize = 15f
+            setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         card.addView(tvTitle)
 
         val etTrigger = EditText(this).apply {
             hint = UiLanguage.t(this@MainActivity, "macroTriggerHint")
-            setTextColor(Color.parseColor("#F4F6FC"))
-            setHintTextColor(Color.parseColor("#6C758F"))
-            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#7B61FF"))
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#6B7280"))
+            setBackgroundResource(R.drawable.bg_oneui_input)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -665,15 +667,17 @@ class MainActivity : AppCompatActivity() {
         }
         val etChain = EditText(this).apply {
             hint = UiLanguage.t(this@MainActivity, "macroCommandHint")
-            setTextColor(Color.parseColor("#F4F6FC"))
-            setHintTextColor(Color.parseColor("#6C758F"))
-            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#7B61FF"))
+            textSize = 13.5f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#6B7280"))
+            setBackgroundResource(R.drawable.bg_oneui_input)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(10)
-                bottomMargin = dp(20)
+                bottomMargin = dp(18)
             }
         }
         card.addView(etTrigger)
@@ -681,27 +685,29 @@ class MainActivity : AppCompatActivity() {
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
         }
         val btnCancel = TextView(this).apply {
             text = UiLanguage.t(this@MainActivity, "macroCancel")
-            textSize = 14f
-            setTextColor(Color.parseColor("#9AA3BA"))
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#94A3B8"))
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_btn_secondary)
-            setPadding(dp(16), dp(11), dp(16), dp(11))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { marginEnd = dp(10) }
+            setBackgroundResource(R.drawable.bg_btn_ghost_calm)
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(10) }
             setOnClickListener { dialog.dismiss() }
         }
         val btnSave = TextView(this).apply {
             text = UiLanguage.t(this@MainActivity, "macroSave")
-            textSize = 14f
-            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#E2E8FF"))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_btn_cobalt_gradient)
-            setPadding(dp(16), dp(11), dp(16), dp(11))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setBackgroundResource(R.drawable.bg_btn_primary_calm)
+            setPadding(dp(22), dp(9), dp(22), dp(9))
             setOnClickListener {
                 val trigger = etTrigger.text.toString().trim()
                 val chain = etChain.text.toString().trim()
@@ -717,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(btnRow)
 
         val wrapper = FrameLayout(this).apply {
-            setPadding(dp(20), 0, dp(20), 0)
+            setPadding(dp(16), 0, dp(16), 0)
             addView(card)
         }
         dialog.setContentView(wrapper)
@@ -731,9 +737,10 @@ class MainActivity : AppCompatActivity() {
         if (macros.isEmpty()) {
             val empty = TextView(this).apply {
                 text = UiLanguage.t(this@MainActivity, "macroEmpty")
-                textSize = 13.5f
-                setTextColor(Color.parseColor("#8C95AD"))
-                setPadding(dp(4), dp(8), dp(4), dp(8))
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#6B7280"))
+                setPadding(dp(8), dp(42), dp(8), dp(42))
             }
             llMacroList.addView(empty)
             return
@@ -747,49 +754,57 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(R.drawable.bg_card_oneui)
-            setPadding(dp(16), dp(14), dp(12), dp(14))
+            setBackgroundResource(R.drawable.bg_oneui_card)
+            setPadding(dp(16), dp(15), dp(14), dp(15))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) }
         }
+
+        // Left circular lightning badge (matches v8 card)
+        val iconWrap = FrameLayout(this).apply {
+            setBackgroundResource(R.drawable.bg_macro_icon_circle)
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                marginEnd = dp(14)
+            }
+        }
+        val bolt = ImageView(this).apply {
+            setImageResource(R.drawable.ic_nav_macros)
+            setColorFilter(Color.parseColor("#8FA8FF"))
+            layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
+        }
+        iconWrap.addView(bolt)
+
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { testMacro(macro) }
         }
         val tvTrig = TextView(this).apply {
             text = macro.triggerPhrase
-            textSize = 15f
+            textSize = 14.5f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor("#F4F6FC"))
+            setTextColor(Color.WHITE)
         }
         val tvCmd = TextView(this).apply {
             text = macro.commandChain
-            textSize = 13f
-            setTextColor(Color.parseColor("#8C95AD"))
-            setPadding(0, dp(3), 0, 0)
+            textSize = 12f
+            setTextColor(Color.parseColor("#8A94A6"))
+            setPadding(0, dp(2), 0, 0)
         }
         textCol.addView(tvTrig)
         textCol.addView(tvCmd)
 
-        val btnTest = TextView(this).apply {
-            text = UiLanguage.t(this@MainActivity, "testBtn")
-            textSize = 12.5f
-            setTextColor(Color.parseColor("#8FA8FF"))
-            setBackgroundResource(R.drawable.bg_btn_secondary)
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            setOnClickListener { testMacro(macro) }
-        }
         val btnDelete = TextView(this).apply {
             text = "×"
-            textSize = 20f
-            setTextColor(Color.parseColor("#8C95AD"))
-            setPadding(dp(14), dp(4), dp(8), dp(4))
+            textSize = 19f
+            setTextColor(Color.parseColor("#64748B"))
+            setPadding(dp(12), dp(4), dp(4), dp(4))
             setOnClickListener { showDeleteMacroDialog(macro) }
         }
+        row.addView(iconWrap)
         row.addView(textCol)
-        row.addView(btnTest)
         row.addView(btnDelete)
         return row
     }
@@ -802,6 +817,7 @@ class MainActivity : AppCompatActivity() {
             secondaryLabel = UiLanguage.t(this, "macroCancel"),
             cancelable = true,
             showLogo = false,
+            dangerPrimary = true,
             onPrimary = {
                 MacroStore.delete(this, macro.id)
                 refreshMacroList()
