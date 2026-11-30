@@ -16,7 +16,9 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.VaaniSetu">
 
@@ -32,6 +34,7 @@
         <service
             android:name=".accessibility.VaaniAccessibilityService"
             android:exported="false"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -53,8 +56,8 @@
         <service
             android:name=".accessibility.VaaniQuickTileService"
             android:exported="true"
-            android:icon="@drawable/ic_mic_tile"
-            android:label="वाणीसेतु"
+            android:icon="@drawable/ic_stat_vaani"
+            android:label="VaaniSetu"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

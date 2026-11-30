@@ -1,209 +1,412 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="#000000"
+    android:orientation="vertical">
 
+    <!-- Top Header: VaaniSetu + ? -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
 
         <TextView
             android:id="@+id/tvHeader"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="वाणीसेतु (VaaniSetu)"
+            android:layout_weight="1"
+            android:text="VaaniSetu"
+            android:textColor="#F4F6FC"
             android:textSize="24sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/tvSubHeader"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="ऑफलाइन हिंदी वॉइस इंजन — माइलस्टोन 2"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/tvPackStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="#EFEFEF"
-            android:padding="14dp"
-            android:text="ऑन-डिवाइस हिंदी पैक की जांच हो रही है..."
-            android:textColor="#111111"
-            android:textSize="14sp" />
-
-        <Button
-            android:id="@+id/btnDownloadModel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="ऑन-डिवाइस हिंदी पैक डाउनलोड / जांचें" />
-
-        <Button
-            android:id="@+id/btnSpeechEngine"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="स्पीच इंजन: On-Device (ऑफलाइन)" />
-
-        <Button
-            android:id="@+id/btnLanguageMode"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="भाषा मोड: हिंदी (hi-IN)" />
-
-        <TextView
-            android:id="@+id/tvAccessibilityStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="#E3F2FD"
-            android:padding="14dp"
-            android:text="Accessibility सेवा: जांच हो रही है..."
-            android:textColor="#0D47A1"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/btnAccessibility"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Accessibility चालू करें" />
-
-        <Switch
-            android:id="@+id/swContinuous"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:checked="true"
-            android:text="लगातार सुनना (Continuous)"
-            android:textSize="15sp" />
-
-        <Button
-            android:id="@+id/btnListen"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="20dp"
-            android:text="माइक दबाकर बोलें (Tap-to-Listen)"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvListeningState"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="स्थिति: तैयार"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="लाइव सुना जा रहा टेक्स्ट:"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvPartialResult"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="#F7F7F7"
-            android:minHeight="52dp"
-            android:padding="12dp"
-            android:text="—"
-            android:textColor="#222222"
-            android:textSize="16sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="अंतिम पहचाना गया कमांड:"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvFinalResult"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="#E8F5E9"
-            android:minHeight="84dp"
-            android:padding="12dp"
-            android:text="—"
-            android:textColor="#1B5E20"
-            android:textSize="17sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="कमांड लॉग (स्टेप-बाई-स्टेप):"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvStepLog"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="#F7F7F7"
-            android:minHeight="120dp"
-            android:padding="12dp"
-            android:text="—"
-            android:textColor="#222222"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="कस्टम मैक्रो (अपनी कमांड बनाएं):"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etMacroTrigger"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="मैक्रो नाम, जैसे: मॉर्निंग न्यूज़"
-            android:inputType="text"
-            android:textSize="14sp" />
-
-        <EditText
-            android:id="@+id/etMacroCommand"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="कमांड, जैसे: यूट्यूब खोलो फिर सर्च दबाओ"
-            android:inputType="text"
-            android:textSize="14sp" />
-
-        <Button
-            android:id="@+id/btnAddMacro"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="मैक्रो जोड़ें" />
-
-        <LinearLayout
-            android:id="@+id/llMacroList"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical" />
-
+        <ImageButton
+            android:id="@+id/btnHelp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Sample commands"
+            android:src="@android:drawable/ic_menu_help"
+            android:tint="#8FA8FF" />
     </LinearLayout>
 
-</ScrollView>
+    <!-- Tabs -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- Tab 1: Mic -->
+        <ScrollView
+            android:id="@+id/tabMic"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <!-- Accessibility setup card — sirf jab service band ho -->
+                <LinearLayout
+                    android:id="@+id/cardAccessibility"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_settings_group"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvAccessibilityStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="#F4F6FC"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnAccessibility"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#0F3DD6"
+                        android:textColor="#FFFFFF" />
+                </LinearLayout>
+
+                <com.aaqib.vaanisetu.ui.DottedOrbView
+                    android:id="@+id/orbView"
+                    android:layout_width="220dp"
+                    android:layout_height="220dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="28dp"
+                    android:clickable="true"
+                    android:contentDescription="Mic"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/tvListeningState"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:text="Tap to speak"
+                    android:textColor="#F4F6FC"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvLiveLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:text="Heard live:"
+                    android:textColor="#8C95AD"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvPartialResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_macro_card"
+                    android:minHeight="52dp"
+                    android:padding="12dp"
+                    android:text="—"
+                    android:textColor="#F4F6FC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/tvFinalLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="Last command:"
+                    android:textColor="#8C95AD"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvFinalResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_macro_card"
+                    android:minHeight="84dp"
+                    android:padding="12dp"
+                    android:text="—"
+                    android:textColor="#F4F6FC"
+                    android:textSize="17sp" />
+
+                <TextView
+                    android:id="@+id/tvLogLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="Command log:"
+                    android:textColor="#8C95AD"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvStepLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_macro_card"
+                    android:minHeight="120dp"
+                    android:padding="12dp"
+                    android:text="—"
+                    android:textColor="#8C95AD"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Tab 2: Macros -->
+        <ScrollView
+            android:id="@+id/tabMacros"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <TextView
+                    android:id="@+id/tvMacrosTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Macros"
+                    android:textColor="#F4F6FC"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/llMacroList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical" />
+
+                <Button
+                    android:id="@+id/btnAddMacro"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="20dp"
+                    android:background="@drawable/bg_gradient_button"
+                    android:text="+"
+                    android:textColor="#FFFFFF"
+                    android:textSize="24sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Tab 3: Settings -->
+        <ScrollView
+            android:id="@+id/tabSettings"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <TextView
+                    android:id="@+id/tvSettingsServiceTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Service &amp; Speech"
+                    android:textColor="#F4F6FC"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_settings_group"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <Button
+                        android:id="@+id/btnAccessibilitySettings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:backgroundTint="#141824"
+                        android:text="Accessibility settings"
+                        android:textColor="#F4F6FC" />
+
+                    <Button
+                        android:id="@+id/btnSpeechEngine"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#141824"
+                        android:text="Speech Engine: On-Device (Offline)"
+                        android:textColor="#F4F6FC" />
+
+                    <Button
+                        android:id="@+id/btnLanguageMode"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="#141824"
+                        android:text="Language Mode: Hindi (hi-IN)"
+                        android:textColor="#F4F6FC" />
+
+                    <TextView
+                        android:id="@+id/tvPackStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:textColor="#8C95AD"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnDownloadModel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:backgroundTint="#141824"
+                        android:text="Download / check Hindi pack"
+                        android:textColor="#F4F6FC" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvSettingsBehaviorTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="Behavior"
+                    android:textColor="#F4F6FC"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_settings_group"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <Switch
+                        android:id="@+id/swContinuous"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:text="Continuous Listening"
+                        android:textColor="#F4F6FC"
+                        android:textSize="15sp" />
+
+                    <Switch
+                        android:id="@+id/swNumberBadges"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:checked="true"
+                        android:text="Number Badges"
+                        android:textColor="#F4F6FC"
+                        android:textSize="15sp" />
+
+                    <Switch
+                        android:id="@+id/swFeedbackPill"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:checked="true"
+                        android:text="Feedback Pill"
+                        android:textColor="#F4F6FC"
+                        android:textSize="15sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvSettingsLanguageTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="App Language"
+                    android:textColor="#F4F6FC"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_settings_group"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <Button
+                        android:id="@+id/btnUiLanguage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:backgroundTint="#141824"
+                        android:text="App Language: English"
+                        android:textColor="#F4F6FC" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
+
+    <!-- Slim Floating Bottom Nav Pill -->
+    <LinearLayout
+        android:id="@+id/bottomNav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_bottom_nav"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="8dp">
+
+        <ImageButton
+            android:id="@+id/btnNavMic"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Mic"
+            android:src="@android:drawable/ic_btn_speak_now"
+            android:tint="#8FA8FF" />
+
+        <ImageButton
+            android:id="@+id/btnNavMacros"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Macros"
+            android:src="@android:drawable/ic_menu_agenda"
+            android:tint="#8C95AD" />
+
+        <ImageButton
+            android:id="@+id/btnNavSettings"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Settings"
+            android:src="@android:drawable/ic_menu_preferences"
+            android:tint="#8C95AD" />
+    </LinearLayout>
+</LinearLayout>

@@ -12,22 +12,21 @@ import com.aaqib.vaanisetu.ShortcutTriggerActivity
 
 /**
  * Quick Settings Tile — bina bubble ke, kisi bhi app se mic toggle karo.
- * Tile ki halat live sunne se judi hai: sun raha ho to ACTIVE + "सुन रहा है...",
- * band ho to INACTIVE + "वाणीसेतु". Tap karne par ShortcutTriggerActivity
- * se toggle hota hai.
+ * Tile ka label hamesha "VaaniSetu" hai; halat state se dikhti hai:
+ * sun raha ho to ACTIVE, band ho to INACTIVE. Tap karne par
+ * ShortcutTriggerActivity se toggle hota hai.
  */
 class VaaniQuickTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
         qsTile?.let { tile ->
-            if (VaaniAccessibilityService.isListening()) {
-                tile.state = Tile.STATE_ACTIVE
-                tile.label = "सुन रहा है..."
+            tile.state = if (VaaniAccessibilityService.isListening()) {
+                Tile.STATE_ACTIVE
             } else {
-                tile.state = Tile.STATE_INACTIVE
-                tile.label = "वाणीसेतु"
+                Tile.STATE_INACTIVE
             }
+            tile.label = "VaaniSetu"
             tile.updateTile()
         }
     }

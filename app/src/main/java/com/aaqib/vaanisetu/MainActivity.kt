@@ -3,44 +3,79 @@ package com.aaqib.vaanisetu
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.aaqib.vaanisetu.accessibility.VaaniAccessibilityService
 import com.aaqib.vaanisetu.macro.Macro
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
+import com.aaqib.vaanisetu.ui.DottedOrbView
+import com.aaqib.vaanisetu.ui.UiLanguage
 import com.aaqib.vaanisetu.voice.OfflinePackChecker
 import com.aaqib.vaanisetu.voice.SpeechEngineConfig
 
+/**
+ * Stage C Minimal AMOLED UI — 3 tabs (Mic | Macros | Settings) + slim
+ * floating bottom nav pill. Header: "VaaniSetu" + "?" (sample commands).
+ * Mic tab: DottedOrbView (tap = bolna), Accessibility card sirf jab
+ * service band ho. Macros: One UI cards + gradient "+" dialog form.
+ * Settings: Service & Speech / Behavior / App Language groups.
+ */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var tvPackStatus: TextView
-    private lateinit var btnDownloadModel: Button
-    private lateinit var btnSpeechEngine: Button
-    private lateinit var btnLanguageMode: Button
+    private lateinit var btnHelp: ImageButton
+    private lateinit var tabMic: ScrollView
+    private lateinit var tabMacros: ScrollView
+    private lateinit var tabSettings: ScrollView
+    private lateinit var cardAccessibility: LinearLayout
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnAccessibility: Button
-    private lateinit var swContinuous: Switch
-    private lateinit var btnListen: Button
+    private lateinit var orbView: DottedOrbView
     private lateinit var tvListeningState: TextView
+    private lateinit var tvLiveLabel: TextView
+    private lateinit var tvFinalLabel: TextView
+    private lateinit var tvLogLabel: TextView
     private lateinit var tvPartialResult: TextView
     private lateinit var tvFinalResult: TextView
     private lateinit var tvStepLog: TextView
-    private lateinit var etMacroTrigger: EditText
-    private lateinit var etMacroCommand: EditText
-    private lateinit var btnAddMacro: Button
+    private lateinit var tvMacrosTitle: TextView
     private lateinit var llMacroList: LinearLayout
+    private lateinit var btnAddMacro: Button
+    private lateinit var tvSettingsServiceTitle: TextView
+    private lateinit var tvSettingsBehaviorTitle: TextView
+    private lateinit var tvSettingsLanguageTitle: TextView
+    private lateinit var btnAccessibilitySettings: Button
+    private lateinit var btnSpeechEngine: Button
+    private lateinit var btnLanguageMode: Button
+    private lateinit var btnUiLanguage: Button
+    private lateinit var tvPackStatus: TextView
+    private lateinit var btnDownloadModel: Button
+    private lateinit var swContinuous: Switch
+    private lateinit var swNumberBadges: Switch
+    private lateinit var swFeedbackPill: Switch
+    private lateinit var btnNavMic: ImageButton
+    private lateinit var btnNavMacros: ImageButton
+    private lateinit var btnNavSettings: ImageButton
+
+    private var currentTab = 0
 
     /** Dialog se Settings kholi ho to wapas aate hi mic auto-start karo. */
     private var autoStartAfterSettings = false
@@ -69,24 +104,58 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Stage C AMOLED — kaale bars, halke (light) icons nahi.
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+        WindowInsetsControllerCompat(window, window.decorView)
+            .isAppearanceLightStatusBars = false
         setContentView(R.layout.activity_main)
 
-        tvPackStatus = findViewById(R.id.tvPackStatus)
-        btnDownloadModel = findViewById(R.id.btnDownloadModel)
-        btnSpeechEngine = findViewById(R.id.btnSpeechEngine)
-        btnLanguageMode = findViewById(R.id.btnLanguageMode)
+        btnHelp = findViewById(R.id.btnHelp)
+        tabMic = findViewById(R.id.tabMic)
+        tabMacros = findViewById(R.id.tabMacros)
+        tabSettings = findViewById(R.id.tabSettings)
+        cardAccessibility = findViewById(R.id.cardAccessibility)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         btnAccessibility = findViewById(R.id.btnAccessibility)
-        swContinuous = findViewById(R.id.swContinuous)
-        btnListen = findViewById(R.id.btnListen)
+        orbView = findViewById(R.id.orbView)
         tvListeningState = findViewById(R.id.tvListeningState)
+        tvLiveLabel = findViewById(R.id.tvLiveLabel)
+        tvFinalLabel = findViewById(R.id.tvFinalLabel)
+        tvLogLabel = findViewById(R.id.tvLogLabel)
         tvPartialResult = findViewById(R.id.tvPartialResult)
         tvFinalResult = findViewById(R.id.tvFinalResult)
         tvStepLog = findViewById(R.id.tvStepLog)
-        etMacroTrigger = findViewById(R.id.etMacroTrigger)
-        etMacroCommand = findViewById(R.id.etMacroCommand)
-        btnAddMacro = findViewById(R.id.btnAddMacro)
+        tvMacrosTitle = findViewById(R.id.tvMacrosTitle)
         llMacroList = findViewById(R.id.llMacroList)
+        btnAddMacro = findViewById(R.id.btnAddMacro)
+        tvSettingsServiceTitle = findViewById(R.id.tvSettingsServiceTitle)
+        tvSettingsBehaviorTitle = findViewById(R.id.tvSettingsBehaviorTitle)
+        tvSettingsLanguageTitle = findViewById(R.id.tvSettingsLanguageTitle)
+        btnAccessibilitySettings = findViewById(R.id.btnAccessibilitySettings)
+        btnSpeechEngine = findViewById(R.id.btnSpeechEngine)
+        btnLanguageMode = findViewById(R.id.btnLanguageMode)
+        btnUiLanguage = findViewById(R.id.btnUiLanguage)
+        tvPackStatus = findViewById(R.id.tvPackStatus)
+        btnDownloadModel = findViewById(R.id.btnDownloadModel)
+        swContinuous = findViewById(R.id.swContinuous)
+        swNumberBadges = findViewById(R.id.swNumberBadges)
+        swFeedbackPill = findViewById(R.id.swFeedbackPill)
+        btnNavMic = findViewById(R.id.btnNavMic)
+        btnNavMacros = findViewById(R.id.btnNavMacros)
+        btnNavSettings = findViewById(R.id.btnNavSettings)
+
+        btnHelp.setOnClickListener {
+            showHelpDialog()
+        }
+
+        btnNavMic.setOnClickListener { showTab(0) }
+        btnNavMacros.setOnClickListener { showTab(1) }
+        btnNavSettings.setOnClickListener { showTab(2) }
+
+        orbView.setOnClickListener {
+            handleListenClick()
+        }
 
         btnDownloadModel.setOnClickListener {
             val msg = OfflinePackChecker.triggerHindiDownloadOrOpenSettings(this)
@@ -102,10 +171,16 @@ class MainActivity : AppCompatActivity() {
             showLanguagePickerDialog()
         }
 
+        btnUiLanguage.setOnClickListener {
+            showUiLanguageDialog()
+        }
+
         btnAccessibility.setOnClickListener {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(intent)
+            openAccessibilitySettings()
+        }
+
+        btnAccessibilitySettings.setOnClickListener {
+            openAccessibilitySettings()
         }
 
         swContinuous.setOnCheckedChangeListener { _, checked ->
@@ -116,17 +191,36 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        swNumberBadges.setOnCheckedChangeListener { _, checked ->
+            VaaniAccessibilityService.setNumberBadgesEnabled(this, checked)
+            if (!checked) {
+                VaaniAccessibilityService.hideNumberOverlay()
+            }
+            appendStepLog(
+                if (checked) "नंबर बैज चालू ✓ — \"नंबर दिखाओ\" पर नंबर दिखेंगे।"
+                else "नंबर बैज बंद — नंबर अब नहीं दिखेंगे।"
+            )
+        }
+
+        swFeedbackPill.setOnCheckedChangeListener { _, checked ->
+            VaaniAccessibilityService.setFeedbackPillEnabled(this, checked)
+            appendStepLog(
+                if (checked) "फीडबैक पिल चालू ✓"
+                else "फीडबैक पिल बंद — ऊपर की पिल अब नहीं दिखेगी।"
+            )
+        }
+
         btnAddMacro.setOnClickListener {
-            addMacroFromInputs()
+            showAddMacroDialog()
         }
 
-        btnListen.setOnClickListener {
-            handleListenClick()
-        }
-
+        applyUiLanguage()
+        showTab(0)
         refreshPackStatus()
         refreshAccessibilityStatus()
         refreshContinuousSwitch()
+        refreshNumberBadgesSwitch()
+        refreshPillSwitch()
         refreshMacroList()
         refreshSpeechButtons()
         requestNotificationPermissionIfNeeded()
@@ -146,22 +240,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        orbView.setActive(true)
         VaaniAccessibilityService.onStepLog = { step ->
             runOnUiThread { appendStepLog(step) }
         }
         VaaniAccessibilityService.onServiceListeningChanged = { listening ->
-            runOnUiThread {
-                btnListen.text = if (listening) {
-                    "सुन रहा है... (रोकने के लिए दबाएं)"
-                } else {
-                    "माइक दबाकर बोलें (Tap-to-Listen)"
-                }
-                tvListeningState.text = if (listening) {
-                    "स्थिति: सुन रहा है..."
-                } else {
-                    "स्थिति: तैयार"
-                }
-            }
+            runOnUiThread { syncListeningUi(listening) }
         }
         VaaniAccessibilityService.onServicePartialText = { partial ->
             runOnUiThread { tvPartialResult.text = partial }
@@ -171,15 +255,14 @@ class MainActivity : AppCompatActivity() {
         }
         // Pack check sirf onCreate mein — har onResume par chalane se
         // sakriya speech connection toot sakta hai.
+        applyUiLanguage()
         refreshAccessibilityStatus()
         refreshContinuousSwitch()
+        refreshNumberBadgesSwitch()
+        refreshPillSwitch()
         refreshMacroList()
         refreshSpeechButtons()
-        btnListen.text = if (VaaniAccessibilityService.isListening()) {
-            "सुन रहा है... (रोकने के लिए दबाएं)"
-        } else {
-            "माइक दबाकर बोलें (Tap-to-Listen)"
-        }
+        syncListeningUi(VaaniAccessibilityService.isListening())
         // Settings se parmission dekar laute ho to mic apne aap shuru karo.
         if (autoStartAfterSettings) {
             autoStartAfterSettings = false
@@ -227,37 +310,119 @@ class MainActivity : AppCompatActivity() {
             this, android.R.style.Theme_Material_Dialog_Alert
         ).setCancelable(false)
         if (!hasMic) {
-            builder.setTitle("माइक की अनुमति दें")
-                .setMessage(
-                    "वाणीसेतु बोलकर फोन चलाता है — इसके लिए माइक की अनुमति चाहिए।"
-                )
-                .setPositiveButton("OK (अनुमति दें)") { _, _ ->
+            builder.setTitle(UiLanguage.t(this, "gateMicTitle"))
+                .setMessage(UiLanguage.t(this, "gateMicMsg"))
+                .setPositiveButton(UiLanguage.t(this, "okAllow")) { _, _ ->
                     permissionGateDialog = null
                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
         } else {
-            builder.setTitle("वाणीसेतु चालू करें")
-                .setMessage("वाणीसेतु चालू करें — OK दबाकर Accessibility में अनुमति दें")
-                .setPositiveButton("OK (अनुमति दें)") { _, _ ->
+            builder.setTitle(UiLanguage.t(this, "gateA11yTitle"))
+                .setMessage(UiLanguage.t(this, "gateA11yMsg"))
+                .setPositiveButton(UiLanguage.t(this, "okAllow")) { _, _ ->
                     permissionGateDialog = null
                     autoStartAfterSettings = true
-                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
+                    openAccessibilitySettings()
                 }
         }
-        builder.setNegativeButton("बंद करें") { _, _ ->
+        builder.setNegativeButton(UiLanguage.t(this, "helpClose")) { _, _ ->
             permissionGateDialog = null
         }
         permissionGateDialog = builder.show()
     }
 
     override fun onPause() {
+        orbView.setActive(false)
         VaaniAccessibilityService.onStepLog = null
         VaaniAccessibilityService.onServiceListeningChanged = null
         VaaniAccessibilityService.onServicePartialText = null
         VaaniAccessibilityService.onServiceFinalText = null
         super.onPause()
+    }
+
+    // ---- Tabs + bottom nav ----
+
+    private fun showTab(index: Int) {
+        currentTab = index
+        tabMic.visibility = if (index == 0) View.VISIBLE else View.GONE
+        tabMacros.visibility = if (index == 1) View.VISIBLE else View.GONE
+        tabSettings.visibility = if (index == 2) View.VISIBLE else View.GONE
+        val selected = Color.parseColor("#8FA8FF")
+        val muted = Color.parseColor("#8C95AD")
+        btnNavMic.setColorFilter(if (index == 0) selected else muted)
+        btnNavMacros.setColorFilter(if (index == 1) selected else muted)
+        btnNavSettings.setColorFilter(if (index == 2) selected else muted)
+    }
+
+    /** "?" — sample voice commands wala dark dialog. */
+    private fun showHelpDialog() {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(UiLanguage.t(this, "helpTitle"))
+            .setMessage(
+                "यूट्यूब खोलो\nनंबर दिखाओ\nनीचे जाओ\n" +
+                    "नोटिफिकेशन दिखाओ\nरीसेंट ऐप्स\n" +
+                    "यूट्यूब बंद करो\nसुनना बंद करो"
+            )
+            .setPositiveButton(UiLanguage.t(this, "helpClose"), null)
+            .show()
+    }
+
+    // ---- UI language ----
+
+    private fun applyUiLanguage() {
+        tvLiveLabel.text = UiLanguage.t(this, "liveLabel")
+        tvFinalLabel.text = UiLanguage.t(this, "finalLabel")
+        tvLogLabel.text = UiLanguage.t(this, "logLabel")
+        tvMacrosTitle.text = UiLanguage.t(this, "macrosTitle")
+        tvSettingsServiceTitle.text = UiLanguage.t(this, "settingsService")
+        tvSettingsBehaviorTitle.text = UiLanguage.t(this, "settingsBehavior")
+        tvSettingsLanguageTitle.text = UiLanguage.t(this, "settingsLanguage")
+        swContinuous.text = UiLanguage.t(this, "continuous")
+        swNumberBadges.text = UiLanguage.t(this, "numberBadges")
+        swFeedbackPill.text = UiLanguage.t(this, "pillSwitch")
+        btnAccessibilitySettings.text =
+            UiLanguage.t(this, "a11ySettingsButton")
+        btnUiLanguage.text = UiLanguage.t(this, "uiLangPrefix") +
+            UiLanguage.label(UiLanguage.get(this))
+        refreshSpeechButtons()
+        syncListeningUi(VaaniAccessibilityService.isListening())
+    }
+
+    private fun showUiLanguageDialog() {
+        val modes = listOf(
+            UiLanguage.ENGLISH,
+            UiLanguage.HINGLISH,
+            UiLanguage.HINDI
+        )
+        val labels = modes.map { UiLanguage.label(it) }.toTypedArray()
+        val checked = modes.indexOf(UiLanguage.get(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(UiLanguage.t(this, "uiLangPickerTitle"))
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                UiLanguage.set(this, modes[which])
+                applyUiLanguage()
+                refreshPackStatus()
+                dialog.dismiss()
+            }
+            .setNegativeButton(UiLanguage.t(this, "cancelBtn"), null)
+            .show()
+    }
+
+    // ---- Listening UI (orb + status) ----
+
+    private fun syncListeningUi(listening: Boolean) {
+        orbView.setListening(listening)
+        tvListeningState.text = if (listening) {
+            UiLanguage.t(this, "listening")
+        } else {
+            UiLanguage.t(this, "tapToSpeak")
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
     }
 
     private fun refreshPackStatus() {
@@ -266,10 +431,10 @@ class MainActivity : AppCompatActivity() {
                 tvPackStatus.text = status.summaryHindi
                 if (status.isHindiInstalled) {
                     btnDownloadModel.isEnabled = false
-                    btnDownloadModel.text = "ऑन-डिवाइस हिंदी पैक तैयार है ✓"
+                    btnDownloadModel.text = UiLanguage.t(this, "packReady")
                 } else {
                     btnDownloadModel.isEnabled = true
-                    btnDownloadModel.text = "ऑन-डिवाइस हिंदी पैक डाउनलोड / जांचें"
+                    btnDownloadModel.text = UiLanguage.t(this, "packDownload")
                 }
             }
         }
@@ -277,25 +442,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshAccessibilityStatus() {
         val enabled = VaaniAccessibilityService.isEnabled(this)
-        tvAccessibilityStatus.text = if (enabled) {
-            "Accessibility सेवा: चालू ✓ — वॉइस कमांड से फोन चलेगा"
-        } else {
-            "Accessibility सेवा: बंद है — वॉइस कमांड चलाने के लिए चालू करें"
-        }
-        btnAccessibility.text = if (enabled) {
-            "Accessibility सेटिंग्स खोलें"
-        } else {
-            "Accessibility चालू करें"
-        }
+        // Setup card sirf jab service band ho — chalu ho to chhupa rahe.
+        cardAccessibility.visibility = if (enabled) View.GONE else View.VISIBLE
+        tvAccessibilityStatus.text = UiLanguage.t(this, "a11yCardTitle")
+        btnAccessibility.text = UiLanguage.t(this, "a11yCardButton")
     }
 
     // ---- Speech engine + language picker ----
 
     private fun refreshSpeechButtons() {
-        btnSpeechEngine.text =
-            "स्पीच इंजन: ${SpeechEngineConfig.engineLabel(this, SpeechEngineConfig.getEngineId(this))}"
-        btnLanguageMode.text =
-            "भाषा मोड: ${SpeechEngineConfig.languageLabel(SpeechEngineConfig.getLanguageMode(this))}"
+        btnSpeechEngine.text = UiLanguage.t(this, "enginePrefix") +
+            SpeechEngineConfig.engineLabel(this, SpeechEngineConfig.getEngineId(this))
+        btnLanguageMode.text = UiLanguage.t(this, "langPrefix") +
+            SpeechEngineConfig.languageLabel(SpeechEngineConfig.getLanguageMode(this))
     }
 
     private fun showEnginePickerDialog() {
@@ -304,7 +463,7 @@ class MainActivity : AppCompatActivity() {
         val current = SpeechEngineConfig.getEngineId(this)
         val checked = options.indexOfFirst { it.id == current }.coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("स्पीच इंजन चुनें")
+            .setTitle(UiLanguage.t(this, "enginePickerTitle"))
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 SpeechEngineConfig.setEngineId(this, options[which].id)
                 refreshSpeechButtons()
@@ -312,7 +471,7 @@ class MainActivity : AppCompatActivity() {
                 appendStepLog("स्पीच इंजन बदला: ${options[which].label} ✓")
                 dialog.dismiss()
             }
-            .setNegativeButton("रद्द करें", null)
+            .setNegativeButton(UiLanguage.t(this, "cancelBtn"), null)
             .show()
     }
 
@@ -326,7 +485,7 @@ class MainActivity : AppCompatActivity() {
         val checked = modes.indexOf(SpeechEngineConfig.getLanguageMode(this))
             .coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("भाषा मोड चुनें")
+            .setTitle(UiLanguage.t(this, "langPickerTitle"))
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 SpeechEngineConfig.setLanguageMode(this, modes[which])
                 refreshSpeechButtons()
@@ -334,16 +493,30 @@ class MainActivity : AppCompatActivity() {
                 appendStepLog("भाषा मोड बदला: ${labels[which]} ✓")
                 dialog.dismiss()
             }
-            .setNegativeButton("रद्द करें", null)
+            .setNegativeButton(UiLanguage.t(this, "cancelBtn"), null)
             .show()
     }
 
-    // ---- Continuous listening switch ----
+    // ---- Behavior switches ----
 
     private fun refreshContinuousSwitch() {
         val enabled = VaaniAccessibilityService.isContinuousEnabled(this)
         if (swContinuous.isChecked != enabled) {
             swContinuous.isChecked = enabled
+        }
+    }
+
+    private fun refreshNumberBadgesSwitch() {
+        val enabled = VaaniAccessibilityService.isNumberBadgesEnabled(this)
+        if (swNumberBadges.isChecked != enabled) {
+            swNumberBadges.isChecked = enabled
+        }
+    }
+
+    private fun refreshPillSwitch() {
+        val enabled = VaaniAccessibilityService.isFeedbackPillEnabled(this)
+        if (swFeedbackPill.isChecked != enabled) {
+            swFeedbackPill.isChecked = enabled
         }
     }
 
@@ -355,18 +528,41 @@ class MainActivity : AppCompatActivity() {
 
     // ---- Custom macros ----
 
-    private fun addMacroFromInputs() {
-        val trigger = etMacroTrigger.text.toString().trim()
-        val chain = etMacroCommand.text.toString().trim()
-        if (trigger.isEmpty() || chain.isEmpty()) {
-            appendStepLog("मैक्रो जोड़ने के लिए नाम और कमांड दोनों लिखें।")
-            return
+    /** "+" gradient button — dark dialog form (Trigger + Command + Save). */
+    private fun showAddMacroDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(8))
         }
-        MacroStore.save(this, trigger, chain)
-        etMacroTrigger.text.clear()
-        etMacroCommand.text.clear()
-        refreshMacroList()
-        appendStepLog("मैक्रो जुड़ गया ✓ — \"$trigger\" बोलते ही चलेगा।")
+        val etTrigger = EditText(this).apply {
+            hint = UiLanguage.t(this@MainActivity, "macroTriggerHint")
+            setTextColor(Color.parseColor("#F4F6FC"))
+            setHintTextColor(Color.parseColor("#8C95AD"))
+        }
+        val etChain = EditText(this).apply {
+            hint = UiLanguage.t(this@MainActivity, "macroCommandHint")
+            setTextColor(Color.parseColor("#F4F6FC"))
+            setHintTextColor(Color.parseColor("#8C95AD"))
+            setPadding(0, dp(12), 0, 0)
+        }
+        container.addView(etTrigger)
+        container.addView(etChain)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(UiLanguage.t(this, "macroDialogTitle"))
+            .setView(container)
+            .setPositiveButton(UiLanguage.t(this, "macroSave")) { _, _ ->
+                val trigger = etTrigger.text.toString().trim()
+                val chain = etChain.text.toString().trim()
+                if (trigger.isEmpty() || chain.isEmpty()) {
+                    appendStepLog("मैक्रो जोड़ने के लिए नाम और कमांड दोनों लिखें।")
+                    return@setPositiveButton
+                }
+                MacroStore.save(this, trigger, chain)
+                refreshMacroList()
+                appendStepLog("मैक्रो जुड़ गया ✓ — \"$trigger\" बोलते ही चलेगा।")
+            }
+            .setNegativeButton(UiLanguage.t(this, "macroCancel"), null)
+            .show()
     }
 
     private fun refreshMacroList() {
@@ -374,8 +570,9 @@ class MainActivity : AppCompatActivity() {
         val macros = MacroStore.loadAll(this)
         if (macros.isEmpty()) {
             val empty = TextView(this).apply {
-                text = "अभी कोई मैक्रो नहीं है। ऊपर से जोड़ें।"
+                text = UiLanguage.t(this@MainActivity, "macroEmpty")
                 textSize = 13f
+                setTextColor(Color.parseColor("#8C95AD"))
             }
             llMacroList.addView(empty)
             return
@@ -389,7 +586,12 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 8, 0, 8)
+            setBackgroundResource(R.drawable.bg_macro_card)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
         }
         val label = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -397,23 +599,45 @@ class MainActivity : AppCompatActivity() {
             )
             text = "\"${macro.triggerPhrase}\"\n${macro.commandChain}"
             textSize = 14f
+            setTextColor(Color.parseColor("#F4F6FC"))
         }
         val btnTest = Button(this).apply {
-            text = "टेस्ट"
+            text = UiLanguage.t(this@MainActivity, "testBtn")
+            backgroundTintList =
+                ColorStateList.valueOf(Color.parseColor("#141824"))
+            setTextColor(Color.parseColor("#8FA8FF"))
             setOnClickListener { testMacro(macro) }
         }
         val btnDelete = Button(this).apply {
-            text = "हटाएं"
-            setOnClickListener {
-                MacroStore.delete(this@MainActivity, macro.id)
-                refreshMacroList()
-                appendStepLog("मैक्रो हट गया: \"${macro.triggerPhrase}\"")
-            }
+            text = "×"
+            textSize = 18f
+            backgroundTintList =
+                ColorStateList.valueOf(Color.parseColor("#141824"))
+            setTextColor(Color.parseColor("#8C95AD"))
+            setOnClickListener { showDeleteMacroDialog(macro) }
         }
         row.addView(label)
         row.addView(btnTest)
         row.addView(btnDelete)
         return row
+    }
+
+    /** "×" — pehle confirmation, tabhi MacroStore.delete(...). */
+    private fun showDeleteMacroDialog(macro: Macro) {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(UiLanguage.t(this, "macroDeleteTitle"))
+            .setMessage(
+                String.format(
+                    UiLanguage.t(this, "macroDeleteMsg"), macro.triggerPhrase
+                )
+            )
+            .setPositiveButton(UiLanguage.t(this, "macroDeleteYes")) { _, _ ->
+                MacroStore.delete(this, macro.id)
+                refreshMacroList()
+                appendStepLog("मैक्रो हट गया: \"${macro.triggerPhrase}\"")
+            }
+            .setNegativeButton(UiLanguage.t(this, "macroCancel"), null)
+            .show()
     }
 
     private fun testMacro(macro: Macro) {
@@ -444,18 +668,21 @@ class MainActivity : AppCompatActivity() {
     /** Accessibility band ho to Voice Access jaisa saaf dialog dikhao. */
     private fun showAccessibilityPromptDialog() {
         AlertDialog.Builder(this)
-            .setTitle("वाणीसेतु चालू करें")
-            .setMessage(
-                "वॉइस कमांड चलाने के लिए Accessibility चालू करना होगा। " +
-                    "OK दबाकर Accessibility में अनुमति दें।"
-            )
-            .setPositiveButton("OK") { _, _ ->
+            .setTitle(UiLanguage.t(this, "a11yDialogTitle"))
+            .setMessage(UiLanguage.t(this, "a11yDialogMsg"))
+            .setPositiveButton(UiLanguage.t(this, "okBtn")) { _, _ ->
                 autoStartAfterSettings = true
-                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(intent)
+                openAccessibilitySettings()
             }
-            .setNegativeButton("रद्द करें", null)
+            .setNegativeButton(UiLanguage.t(this, "cancelBtn"), null)
             .show()
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
 }

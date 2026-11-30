@@ -29,6 +29,7 @@ import android.speech.SpeechRecognizer
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import com.aaqib.vaanisetu.R
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.HindiDictionary
@@ -275,7 +276,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                NOTIFICATION_CHANNEL_ID, "वाणीसेतु", NotificationManager.IMPORTANCE_LOW
+                NOTIFICATION_CHANNEL_ID, "VaaniSetu", NotificationManager.IMPORTANCE_LOW
             ).apply { setShowBadge(false) }
             manager.createNotificationChannel(channel)
         }
@@ -292,14 +293,14 @@ class VaaniAccessibilityService : AccessibilityService() {
             Notification.Builder(this)
         }
         val (title, text) = if (listening) {
-            "वाणीसेतु सुन रहा है" to "रोकने के लिए टैप करें"
+            "VaaniSetu is listening" to "रोकने के लिए टैप करें"
         } else {
-            "वाणीसेतु तैयार है" to "शुरू करने के लिए टैप करें"
+            "VaaniSetu is ready" to "शुरू करने के लिए टैप करें"
         }
         val notification = builder
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_stat_vaani)
             .setContentIntent(pending)
             .setOngoing(true)
             .build()
@@ -636,7 +637,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         is VoiceCommand.ClickByText -> clickResultFor(cmd.text, findClickableTextNode(cmd.text))
         is VoiceCommand.TypeText -> typeInto(findEditableNode(), cmd)
         is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
-        VoiceCommand.ShowNumbers -> if (showNumbersInternal()) "नंबर दिख रहे हैं ✓" else "स्क्रीन पर क्लिक करने लायक कुछ नहीं मिला"
+        VoiceCommand.ShowNumbers -> when {
+            !isNumberBadgesEnabled(this) ->
+                "नंबर बैज बंद हैं — Settings में चालू करें"
+            showNumbersInternal() -> "नंबर दिख रहे हैं ✓"
+            else -> "स्क्रीन पर क्लिक करने लायक कुछ नहीं मिला"
+        }
         VoiceCommand.HideNumbers -> {
             hideNumbers()
             "नंबर छिपा दिए ✓"
@@ -1043,6 +1049,8 @@ class VaaniAccessibilityService : AccessibilityService() {
             "com.aaqib.vaanisetu/.accessibility.VaaniAccessibilityService"
         private const val PREFS_NAME = "vaanisetu_prefs"
         private const val KEY_CONTINUOUS_ENABLED = "continuous_enabled"
+        private const val KEY_NUMBER_BADGES_ENABLED = "number_badges_enabled"
+        private const val KEY_FEEDBACK_PILL_ENABLED = "feedback_pill_enabled"
 
         /** Service system mein enabled hai ya nahi (Settings wala sach). */
         fun isEnabled(context: Context): Boolean {
@@ -1081,6 +1089,37 @@ class VaaniAccessibilityService : AccessibilityService() {
                 .edit()
                 .putBoolean(KEY_CONTINUOUS_ENABLED, enabled)
                 .apply()
+        }
+
+        /** Number badges on hain ya nahi (default ON). */
+        fun isNumberBadgesEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_NUMBER_BADGES_ENABLED, true)
+        }
+
+        fun setNumberBadgesEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_NUMBER_BADGES_ENABLED, enabled)
+                .apply()
+        }
+
+        /** Feedback pill on hai ya nahi (default ON). */
+        fun isFeedbackPillEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FEEDBACK_PILL_ENABLED, true)
+        }
+
+        fun setFeedbackPillEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_FEEDBACK_PILL_ENABLED, enabled)
+                .apply()
+        }
+
+        /** Number overlay turant chhupao (switch band karne par). */
+        fun hideNumberOverlay() {
+            instance?.hideNumbers()
         }
 
         /** Boli hui line chalao — pehle macro, phir parser. */

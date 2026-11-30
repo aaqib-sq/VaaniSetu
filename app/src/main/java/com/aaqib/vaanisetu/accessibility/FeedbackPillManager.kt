@@ -10,6 +10,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -17,8 +18,10 @@ import kotlin.math.roundToInt
  * Top-center live feedback pill — TYPE_ACCESSIBILITY_OVERLAY, status bar ke
  * theek neeche, screen ke upar beech mein. Pill kabhi screen par chipki
  * nahi rehti: har message 2 second (band hone par 1.5 second) dikhakar
- * upar ki or slide-up animation se chhup jata hai. Sunte samay neeli
- * border ke saath "सुन रहा है..." + live partial text. Non-clickable;
+ * upar ki or slide-up animation se chhup jata hai. Sunte samay ice-blue
+ * (#8FA8FF) border ke saath "सुन रहा है..." + live partial text. Nayi
+ * pill center-out reveal (520ms) se khulti hai; pehle se dikh rahi pill
+ * ka text/border seedha update hota hai (zero flicker). Non-clickable;
  * screen off / cleanup par turant (bina animation) chhup jata hai.
  */
 class FeedbackPillManager(private val service: VaaniAccessibilityService) {
@@ -32,7 +35,7 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
     /** Pill par abhi kaun sa border hai — baar-baar badalne se flicker hota hai. */
     private var lastListeningState: Boolean? = null
 
-    /** Sun raha hai — siyan border ke saath, live partial text bhi (2s timer). */
+    /** Sun raha hai — ice-blue border ke saath, live partial text bhi (2s timer). */
     fun showListening(partial: String = "") {
         val text = if (partial.isBlank()) {
             "सुन रहा है..."
@@ -93,6 +96,8 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
     }
 
     private fun show(text: String, listening: Boolean, autoHideMs: Long) {
+        // Pill switch band ho to kuch mat dikhao.
+        if (!VaaniAccessibilityService.isFeedbackPillEnabled(service)) return
         hideRunnable?.let { handler.removeCallbacks(it) }
         hideRunnable = null
         val existing = pillView
@@ -103,6 +108,7 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
             // live shabd par naya drawable lagane se hi jhatka dikhta tha.
             existing.animate().cancel()
             existing.translationY = 0f
+            existing.scaleX = 1f
             existing.alpha = 1f
             existing.text = text
             if (lastListeningState != listening) {
@@ -120,6 +126,19 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
                 pillView = null
                 lastListeningState = null
                 return
+            }
+            // Center-out reveal — pill beech se khulti hui aaye (520ms).
+            view.post {
+                if (view.parent == null) return@post
+                view.pivotX = view.width / 2f
+                view.scaleX = 0.30f
+                view.alpha = 0f
+                view.animate()
+                    .scaleX(1f)
+                    .alpha(1f)
+                    .setDuration(520)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
             }
         }
         if (autoHideMs > 0) {
@@ -146,7 +165,7 @@ class FeedbackPillManager(private val service: VaaniAccessibilityService) {
             cornerRadius = 999f
             setColor(Color.parseColor("#CC000000"))
             if (listening) {
-                setStroke(dp(2), Color.parseColor("#00D4FF"))
+                setStroke(dp(2), Color.parseColor("#8FA8FF"))
             }
         }
     }
