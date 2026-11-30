@@ -11,7 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -38,6 +40,7 @@ import com.aaqib.vaanisetu.ui.DottedOrbView
 import com.aaqib.vaanisetu.ui.UiLanguage
 import com.aaqib.vaanisetu.voice.OfflinePackChecker
 import com.aaqib.vaanisetu.voice.SpeechEngineConfig
+import kotlin.math.abs
 
 /**
  * VaaniSetu Stage C Minimal AMOLED UI — Exact 1:1 match with v8 HTML design.
@@ -86,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNavSettings: ImageButton
 
     private var currentTab = 0
+    private lateinit var tabSwipeDetector: GestureDetector
     private var autoStartAfterSettings = false
     private var permissionGateDialog: Dialog? = null
 
@@ -167,6 +171,7 @@ class MainActivity : AppCompatActivity() {
         btnNavMic.setOnClickListener { showTab(0) }
         btnNavMacros.setOnClickListener { showTab(1) }
         btnNavSettings.setOnClickListener { showTab(2) }
+        initTabSwipeDetector()
         orbView.setOnClickListener { handleListenClick() }
 
         rowPackStatus.setOnClickListener {
@@ -452,6 +457,42 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+    }
+
+    // ---- Tab swipe: left/right fling switches tabs (tap/scroll untouched) ----
+    private fun initTabSwipeDetector() {
+        tabSwipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            // onDown must return true, otherwise the detector never delivers onFling.
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (e1 == null) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                val minDistancePx = 60f * resources.displayMetrics.density
+                if (abs(dx) > minDistancePx &&
+                    abs(dx) > abs(dy) * 1.5f &&
+                    abs(velocityX) > 250f
+                ) {
+                    if (dx < 0 && currentTab < 2) showTab(currentTab + 1)
+                    else if (dx > 0 && currentTab > 0) showTab(currentTab - 1)
+                    return true
+                }
+                return false
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // Observe only: the detector never consumes the event, so taps,
+        // ScrollView scrolling and switch/orb touches keep working as before.
+        if (::tabSwipeDetector.isInitialized) tabSwipeDetector.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     // ---- Tabs + compact centered bottom pill nav ----
