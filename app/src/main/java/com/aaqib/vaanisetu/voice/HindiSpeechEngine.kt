@@ -1,17 +1,37 @@
 package com.aaqib.vaanisetu.voice
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.core.content.ContextCompat
 import com.aaqib.vaanisetu.ui.UiLanguage
+import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * VaaniSetu Speech Engine — Voice Access style Continuous Audio Pipe (API 33+).
+ *
+ * On Android 13+ (API 33+), opens ONE continuous AudioRecord -> ParcelFileDescriptor
+ * pipe (EXTRA_AUDIO_SOURCE + EXTRA_SEGMENTED_SESSION) so the mic opens ONCE and
+ * stays open across pauses without repeated start/stop beeps. Commands arrive via
+ * onSegmentResults() while the session stays active.
+ *
+ * Automatically falls back to standard single-shot SpeechRecognizer on older Android
+ * or if a specific RecognitionService does not support segmented audio pipes.
+ */
 class HindiSpeechEngine(
     private val context: Context,
     private val onListeningChanged: (Boolean) -> Unit,
@@ -23,11 +43,21 @@ class HindiSpeechEngine(
     private val onShouldRecover: (() -> Boolean)? = null
 ) {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var isListening = false
     private var usingOnDevice = false
 
-    /** Ek hi error-episode mein kitni baar recover-retry ho chuka — adhiktam 2. */
+    // Segmented continuous pipe state (API 33+)
+    private var segmentedSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    private var segmentedSessionActive = false
+    private var gotAnySegmentInSession = false
+    private val pipeRunning = AtomicBoolean(false)
+    private var audioRecord: AudioRecord? = null
+    private var audioThread: Thread? = null
+    private var pipeReadFd: ParcelFileDescriptor? = null
+    private var pipeWriteFd: ParcelFileDescriptor? = null
+
     private var recoverRetryCount = 0
 
     fun isCurrentlyListening(): Boolean = isListening
@@ -41,6 +71,12 @@ class HindiSpeechEngine(
             return
         }
 
+        // If continuous segmented pipe is already open, do NOT restart or stop it
+        // when scheduleContinuousRestart() fires after a command completes.
+        if (isListening && segmentedSessionActive) {
+            return
+        }
+
         if (isListening) {
             stopListening()
             return
@@ -49,6 +85,23 @@ class HindiSpeechEngine(
         val engineId = SpeechEngineConfig.getEngineId(context)
         val languageMode = SpeechEngineConfig.getLanguageMode(context)
         ensureRecognizer(engineId)
+
+        val usePipe = segmentedSupported &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            hasMicPermission()
+
+        var audioReadFd: ParcelFileDescriptor? = null
+        if (usePipe) {
+            audioReadFd = startAudioPipe()
+            if (audioReadFd == null) {
+                // AudioRecord unavailable — fall back cleanly to single-shot
+                segmentedSupported = false
+            }
+        }
+
+        segmentedSessionActive = audioReadFd != null
+        gotAnySegmentInSession = false
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -63,9 +116,7 @@ class HindiSpeechEngine(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        putExtra(
-                            RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true
-                        )
+                        putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
                         putExtra(
                             RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
                             arrayListOf("hi-IN", "en-IN")
@@ -79,14 +130,28 @@ class HindiSpeechEngine(
             }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            // Voice Access jaisi tez response — bolna khatm hote hi
-            // ~0.5 second mein result, 1.5 second ki deri khatm.
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 550L
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L
-            )
+
+            if (audioReadFd != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audioReadFd)
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                putExtra(
+                    RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
+                putExtra(
+                    RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                    RecognizerIntent.EXTRA_AUDIO_SOURCE
+                )
+            } else {
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 550L
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L
+                )
+            }
+
             if (!usingOnDevice) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
@@ -94,30 +159,134 @@ class HindiSpeechEngine(
 
         isListening = true
         onListeningChanged(true)
-        onStatusText(
-            if (usingOnDevice) {
-                "स्थिति: On-Device इंजन सुन रहा है... बोलें"
-            } else {
-                "स्थिति: ${SpeechEngineConfig.engineLabel(context, engineId)} सुन रहा है... बोलें"
-            }
-        )
-        recognizer?.startListening(intent)
+        onStatusText(UiLanguage.t(context, "listening"))
+        try {
+            recognizer?.startListening(intent)
+        } catch (e: Exception) {
+            closeAudioPipe()
+            segmentedSessionActive = false
+            isListening = false
+            onListeningChanged(false)
+            onErrorText(UiLanguage.t(context, "errClient"))
+        }
     }
 
     fun stopListening() {
-        if (isListening) {
-            isListening = false
-            recoverRetryCount = 0
+        val wasListening = isListening || segmentedSessionActive
+        isListening = false
+        segmentedSessionActive = false
+        recoverRetryCount = 0
+        closeAudioPipe()
+        if (wasListening) {
             onListeningChanged(false)
-            onStatusText("स्थिति: प्रोसेस हो रहा है...")
-            recognizer?.stopListening()
+            try {
+                recognizer?.stopListening()
+            } catch (_: Exception) {}
         }
     }
 
     fun destroy() {
         isListening = false
-        recognizer?.destroy()
+        segmentedSessionActive = false
+        closeAudioPipe()
+        try {
+            recognizer?.destroy()
+        } catch (_: Exception) {}
         recognizer = null
+    }
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Opens ONE AudioRecord stream -> ParcelFileDescriptor pipe (16kHz 16-bit mono PCM).
+     * Returns the read-end ParcelFileDescriptor to pass in EXTRA_AUDIO_SOURCE.
+     */
+    @SuppressLint("MissingPermission")
+    private fun startAudioPipe(): ParcelFileDescriptor? {
+        closeAudioPipe()
+        val minBuf = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuf <= 0) return null
+
+        val bufSize = (minBuf * 2).coerceAtLeast(4096)
+        val recorder = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufSize
+            )
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            try { recorder.release() } catch (_: Exception) {}
+            return null
+        }
+
+        val pipe = try {
+            ParcelFileDescriptor.createPipe()
+        } catch (_: Exception) {
+            try { recorder.release() } catch (_: Exception) {}
+            return null
+        }
+
+        val readFd = pipe[0]
+        val writeFd = pipe[1]
+        audioRecord = recorder
+        pipeReadFd = readFd
+        pipeWriteFd = writeFd
+        pipeRunning.set(true)
+
+        try {
+            recorder.startRecording()
+        } catch (_: Exception) {
+            closeAudioPipe()
+            return null
+        }
+
+        val thread = Thread({
+            val buffer = ByteArray(1024)
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(writeFd).use { out ->
+                    while (pipeRunning.get()) {
+                        val read = recorder.read(buffer, 0, buffer.size)
+                        if (read > 0) {
+                            out.write(buffer, 0, read)
+                        } else if (read < 0) {
+                            break
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Pipe closed normally when stopListening() is called
+            }
+        }, "VaaniAudioPipe").apply {
+            isDaemon = true
+            start()
+        }
+        audioThread = thread
+        return readFd
+    }
+
+    private fun closeAudioPipe() {
+        pipeRunning.set(false)
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        try { audioRecord?.release() } catch (_: Exception) {}
+        audioRecord = null
+        try { pipeWriteFd?.close() } catch (_: Exception) {}
+        pipeWriteFd = null
+        try { pipeReadFd?.close() } catch (_: Exception) {}
+        pipeReadFd = null
+        audioThread = null
     }
 
     private fun ensureRecognizer(engineId: String) {
@@ -141,53 +310,71 @@ class HindiSpeechEngine(
                     } else {
                         SpeechRecognizer.createSpeechRecognizer(context)
                     }
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     SpeechRecognizer.createSpeechRecognizer(context)
                 }
             }
             else -> {
-                // "system_default" ya on-device na milne par fallback.
                 usingOnDevice = false
                 SpeechRecognizer.createSpeechRecognizer(context)
             }
         }.apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    onStatusText("स्थिति: माइक तैयार है, बोलिए...")
+                    onStatusText(UiLanguage.t(context, "listening"))
                 }
 
-                override fun onBeginningOfSpeech() {
-                    onStatusText("स्थिति: आवाज़ मिल रही है...")
-                }
-
+                override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(rmsdB: Float) = Unit
-
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
 
                 override fun onEndOfSpeech() {
-                    isListening = false
-                    onListeningChanged(false)
-                    onStatusText("स्थिति: आवाज़ समाप्त, पहचान जारी...")
+                    // In segmented pipe mode, session stays open for the next command.
+                    if (!segmentedSessionActive) {
+                        isListening = false
+                        onListeningChanged(false)
+                    }
                 }
 
                 override fun onError(error: Int) {
+                    val wasSegmented = segmentedSessionActive
+                    closeAudioPipe()
+                    segmentedSessionActive = false
                     isListening = false
                     onListeningChanged(false)
+
+                    // If segmented pipe wasn't accepted by this engine before delivering
+                    // any segment, fall back seamlessly to standard mode once.
+                    if (wasSegmented && !gotAnySegmentInSession &&
+                        (error == SpeechRecognizer.ERROR_AUDIO ||
+                            error == SpeechRecognizer.ERROR_CLIENT ||
+                            error == SpeechRecognizer.ERROR_SERVER ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
+                    ) {
+                        segmentedSupported = false
+                        try { recognizer?.destroy() } catch (_: Exception) {}
+                        recognizer = null
+                        mainHandler.postDelayed({
+                            if (onShouldRecover?.invoke() == true) {
+                                startListening()
+                            }
+                        }, 200)
+                        return
+                    }
+
                     val message = mapErrorToHindi(error)
-                    onStatusText("स्थिति: त्रुटि (कोड $error)")
                     onErrorCode?.invoke(error)
                     onErrorText(message)
+
                     if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
                         error == SpeechRecognizer.ERROR_CLIENT ||
                         error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
                     ) {
-                        // Auto-recover: purana recognizer khatm karke naya
-                        // banao, 350ms baad retry karo — adhiktam 2 baar.
                         if (recoverRetryCount < 2) {
                             recoverRetryCount++
-                            recognizer?.destroy()
+                            try { recognizer?.destroy() } catch (_: Exception) {}
                             recognizer = null
-                            Handler(Looper.getMainLooper()).postDelayed({
+                            mainHandler.postDelayed({
                                 if (onShouldRecover?.invoke() == true) {
                                     startListening()
                                 }
@@ -197,6 +384,9 @@ class HindiSpeechEngine(
                 }
 
                 override fun onResults(results: Bundle?) {
+                    // Standard single-shot completion (or fallback if engine ignored segmented flag)
+                    closeAudioPipe()
+                    segmentedSessionActive = false
                     isListening = false
                     recoverRetryCount = 0
                     onListeningChanged(false)
@@ -204,12 +394,29 @@ class HindiSpeechEngine(
                         SpeechRecognizer.RESULTS_RECOGNITION
                     ) ?: arrayListOf()
                     if (matches.isEmpty()) {
-                        onStatusText("स्थिति: कोई शब्द नहीं मिला")
                         onErrorText(UiLanguage.t(context, "errNoMatch"))
                     } else {
-                        onStatusText("स्थिति: पूर्ण")
                         onFinalResults(matches)
                     }
+                }
+
+                override fun onSegmentResults(segmentResults: Bundle) {
+                    // Continuous pipe mode: deliver command while keeping mic pipe OPEN!
+                    gotAnySegmentInSession = true
+                    recoverRetryCount = 0
+                    val matches = segmentResults.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION
+                    ) ?: arrayListOf()
+                    if (matches.isNotEmpty()) {
+                        onFinalResults(matches)
+                    }
+                }
+
+                override fun onEndOfSegmentedSession() {
+                    closeAudioPipe()
+                    segmentedSessionActive = false
+                    isListening = false
+                    onListeningChanged(false)
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -242,5 +449,9 @@ class HindiSpeechEngine(
             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> UiLanguage.t(context, "errLangUnavailable")
             else -> String.format(UiLanguage.t(context, "errGeneric"), error)
         }
+    }
+
+    companion object {
+        private const val SAMPLE_RATE = 16000
     }
 }
