@@ -11,9 +11,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ViewConfiguration
+import kotlin.math.abs
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -40,7 +41,6 @@ import com.aaqib.vaanisetu.ui.DottedOrbView
 import com.aaqib.vaanisetu.ui.UiLanguage
 import com.aaqib.vaanisetu.voice.OfflinePackChecker
 import com.aaqib.vaanisetu.voice.SpeechEngineConfig
-import kotlin.math.abs
 
 /**
  * VaaniSetu Stage C Minimal AMOLED UI — Exact 1:1 match with v8 HTML design.
@@ -60,7 +60,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var orbView: DottedOrbView
     private lateinit var tvListeningState: TextView
     private lateinit var tvLastStatusLine: TextView
+    private lateinit var tvMacroHeroCount: TextView
     private lateinit var llMacroList: LinearLayout
+    private lateinit var navIndicator: View
     private lateinit var btnAddMacro: ImageButton
     private lateinit var rowSpeechEngine: LinearLayout
     private lateinit var tvRowEngineTitle: TextView
@@ -89,7 +91,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNavSettings: ImageButton
 
     private var currentTab = 0
-    private lateinit var tabSwipeDetector: GestureDetector
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var swipeDragging = false
+    private var touchSlop = 24
     private var autoStartAfterSettings = false
     private var permissionGateDialog: Dialog? = null
 
@@ -138,7 +143,10 @@ class MainActivity : AppCompatActivity() {
         orbView = findViewById(R.id.orbView)
         tvListeningState = findViewById(R.id.tvListeningState)
         tvLastStatusLine = findViewById(R.id.tvLastStatusLine)
+        tvMacroHeroCount = findViewById(R.id.tvMacroHeroCount)
         llMacroList = findViewById(R.id.llMacroList)
+        navIndicator = findViewById(R.id.navIndicator)
+        touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         btnAddMacro = findViewById(R.id.btnAddMacro)
         rowSpeechEngine = findViewById(R.id.rowSpeechEngine)
         tvRowEngineTitle = findViewById(R.id.tvRowEngineTitle)
@@ -171,7 +179,6 @@ class MainActivity : AppCompatActivity() {
         btnNavMic.setOnClickListener { showTab(0) }
         btnNavMacros.setOnClickListener { showTab(1) }
         btnNavSettings.setOnClickListener { showTab(2) }
-        initTabSwipeDetector()
         orbView.setOnClickListener { handleListenClick() }
 
         rowPackStatus.setOnClickListener {
@@ -459,73 +466,108 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- Tab swipe: left/right fling switches tabs (tap/scroll untouched) ----
-    private fun initTabSwipeDetector() {
-        tabSwipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            // onDown must return true, otherwise the detector never delivers onFling.
-            override fun onDown(e: MotionEvent): Boolean = true
+    // ---- Tabs + compact centered bottom pill nav ----
 
-            override fun onFling(
-                e1: MotionEvent?,
-                e2: MotionEvent,
-                velocityX: Float,
-                velocityY: Float
-            ): Boolean {
-                if (e1 == null) return false
-                val dx = e2.x - e1.x
-                val dy = e2.y - e1.y
-                val minDistancePx = 60f * resources.displayMetrics.density
-                if (abs(dx) > minDistancePx &&
-                    abs(dx) > abs(dy) * 1.5f &&
-                    abs(velocityX) > 250f
-                ) {
-                    if (dx < 0 && currentTab < 2) showTab(currentTab + 1)
-                    else if (dx > 0 && currentTab > 0) showTab(currentTab - 1)
-                    return true
-                }
-                return false
-            }
-        })
+    private fun tabViewFor(index: Int): View = when (index) {
+        1 -> tabMacros
+        2 -> tabSettings
+        else -> tabMic
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // Observe only: the detector never consumes the event, so taps,
-        // ScrollView scrolling and switch/orb touches keep working as before.
-        if (::tabSwipeDetector.isInitialized) tabSwipeDetector.onTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.rawX
+                swipeDownY = ev.rawY
+                swipeDragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.rawX - swipeDownX
+                val dy = ev.rawY - swipeDownY
+                if (!swipeDragging && abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.4f) {
+                    swipeDragging = true
+                }
+                if (swipeDragging) {
+                    val activeView = tabViewFor(currentTab)
+                    val atEdge = (currentTab == 0 && dx > 0f) || (currentTab == 2 && dx < 0f)
+                    val damp = if (atEdge) 0.22f else 0.72f
+                    activeView.translationX = dx * damp
+
+                    // Live subtle glide of bottom pill capsule with finger
+                    val slotPx = dp(58).toFloat()
+                    val dragFrac = (-dx / (resources.displayMetrics.widthPixels * 0.65f)).coerceIn(-0.45f, 0.45f)
+                    val targetSlot = (currentTab + dragFrac).coerceIn(0f, 2f)
+                    navIndicator.translationX = targetSlot * slotPx
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (swipeDragging) {
+                    val dx = ev.rawX - swipeDownX
+                    val threshold = dp(64).toFloat()
+                    swipeDragging = false
+                    if (dx < -threshold && currentTab < 2) {
+                        showTab(currentTab + 1, animateSlide = true, fromRight = true)
+                    } else if (dx > threshold && currentTab > 0) {
+                        showTab(currentTab - 1, animateSlide = true, fromRight = false)
+                    } else {
+                        // Spring back smoothly
+                        tabViewFor(currentTab).animate()
+                            .translationX(0f)
+                            .setDuration(180)
+                            .setInterpolator(android.view.animation.DecelerateInterpolator())
+                            .start()
+                        navIndicator.animate()
+                            .translationX(currentTab * dp(58).toFloat())
+                            .setDuration(180)
+                            .setInterpolator(android.view.animation.DecelerateInterpolator())
+                            .start()
+                    }
+                    return true
+                }
+            }
+        }
         return super.dispatchTouchEvent(ev)
     }
 
-    // ---- Tabs + compact centered bottom pill nav ----
-
-    private fun showTab(index: Int) {
+    private fun showTab(index: Int, animateSlide: Boolean = true, fromRight: Boolean = index > currentTab) {
+        val prevIndex = currentTab
         currentTab = index
-        val target: View = when (index) {
-            1 -> tabMacros
-            2 -> tabSettings
-            else -> tabMic
-        }
+        val target = tabViewFor(index)
+
         tabMic.visibility = if (index == 0) View.VISIBLE else View.GONE
         tabMacros.visibility = if (index == 1) View.VISIBLE else View.GONE
         tabSettings.visibility = if (index == 2) View.VISIBLE else View.GONE
-        target.alpha = 0f
-        target.translationY = dp(8).toFloat()
-        target.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(190)
-            .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .start()
 
-        val activeTint = Color.parseColor("#8FA8FF")
-        val mutedTint = Color.parseColor("#6B7280")
+        target.animate().cancel()
+        if (animateSlide && prevIndex != index) {
+            val shift = dp(44).toFloat() * (if (fromRight) 1f else -1f)
+            target.translationX = shift
+            target.alpha = 0f
+            target.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(220)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+                .start()
+        } else {
+            target.translationX = 0f
+            target.alpha = 1f
+        }
 
+        val activeTint = Color.WHITE
+        val mutedTint = Color.parseColor("#8A90A0")
         btnNavMic.setColorFilter(if (index == 0) activeTint else mutedTint)
         btnNavMacros.setColorFilter(if (index == 1) activeTint else mutedTint)
         btnNavSettings.setColorFilter(if (index == 2) activeTint else mutedTint)
 
-        btnNavMic.setBackgroundResource(if (index == 0) R.drawable.bg_nav_active else 0)
-        btnNavMacros.setBackgroundResource(if (index == 1) R.drawable.bg_nav_active else 0)
-        btnNavSettings.setBackgroundResource(if (index == 2) R.drawable.bg_nav_active else 0)
+        val targetX = index * dp(58).toFloat()
+        navIndicator.animate().cancel()
+        navIndicator.animate()
+            .translationX(targetX)
+            .setDuration(240)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+            .start()
 
         updateHeaderTitle()
     }
@@ -799,19 +841,36 @@ class MainActivity : AppCompatActivity() {
     private fun refreshMacroList() {
         llMacroList.removeAllViews()
         val macros = MacroStore.loadAll(this)
+        tvMacroHeroCount.text = when {
+            macros.isEmpty() -> UiLanguage.t(this, "macrosTitle")
+            macros.size == 1 -> "1 voice macro"
+            else -> "${macros.size} voice macros"
+        }
         if (macros.isEmpty()) {
             val empty = TextView(this).apply {
                 text = UiLanguage.t(this@MainActivity, "macroEmpty")
-                textSize = 12.5f
+                textSize = 13f
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#6B7280"))
-                setPadding(dp(8), dp(42), dp(8), dp(42))
+                setTextColor(Color.parseColor("#8A94A6"))
+                setPadding(dp(16), dp(36), dp(16), dp(36))
             }
             llMacroList.addView(empty)
             return
         }
-        for (macro in macros) {
+        macros.forEachIndexed { idx, macro ->
             llMacroList.addView(macroRow(macro))
+            if (idx < macros.size - 1) {
+                val divider = View(this).apply {
+                    setBackgroundColor(Color.parseColor("#12FFFFFF"))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+                    ).apply {
+                        marginStart = dp(18)
+                        marginEnd = dp(18)
+                    }
+                }
+                llMacroList.addView(divider)
+            }
         }
     }
 
@@ -819,12 +878,14 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(R.drawable.bg_oneui_card)
+            val rippleAttr = TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, rippleAttr, true)
+            setBackgroundResource(rippleAttr.resourceId)
             setPadding(dp(18), dp(17), dp(14), dp(17))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
+            )
         }
 
         // Left circular lightning badge (matches v8 card)

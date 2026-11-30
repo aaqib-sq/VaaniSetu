@@ -124,12 +124,12 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Tab 2: Macros (One UI Cards + Calm Bottom-Center + FAB) -->
+    <!-- Tab 2: Macros (One UI 7 Hero Summary + Unified 26dp Sheet + Calm Dusty-Indigo + FAB) -->
     <FrameLayout
         android:id="@+id/tabMacros"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:paddingTop="62dp"
+        android:paddingTop="58dp"
         android:visibility="gone">
 
         <ScrollView
@@ -139,13 +139,34 @@
             android:paddingStart="12dp"
             android:paddingTop="8dp"
             android:paddingEnd="12dp"
-            android:paddingBottom="135dp">
+            android:paddingBottom="150dp">
 
             <LinearLayout
-                android:id="@+id/llMacroList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:orientation="vertical">
+
+                <!-- One UI Hero Space -->
+                <TextView
+                    android:id="@+id/tvMacroHeroCount"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:paddingTop="22dp"
+                    android:paddingBottom="26dp"
+                    android:text="Voice shortcuts"
+                    android:textColor="#E8ECF8"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <!-- Unified One UI 7 Rounded Sheet -->
+                <LinearLayout
+                    android:id="@+id/llMacroList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_oneui_sheet"
+                    android:orientation="vertical" />
+            </LinearLayout>
         </ScrollView>
 
         <ImageButton
@@ -153,7 +174,7 @@
             android:layout_width="56dp"
             android:layout_height="56dp"
             android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="72dp"
+            android:layout_marginBottom="80dp"
             android:background="@drawable/bg_fab_calm"
             android:contentDescription="Add macro"
             android:padding="16dp"
@@ -546,48 +567,69 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Compact Centered Floating Bottom Pill Nav (Samsung Clock Style, v8 exact) -->
-    <LinearLayout
+    <!-- Soft Bottom Edge Fade Scrim so scrolled lists glide smoothly behind the glass pill -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="88dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_bottom_fade"
+        android:clickable="false"
+        android:focusable="false" />
+
+    <!-- Samsung One UI 7 Frosted Glass Bottom Pill with Gliding Active Capsule -->
+    <FrameLayout
         android:id="@+id/bottomNav"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="15dp"
+        android:layout_marginBottom="16dp"
         android:background="@drawable/bg_nav_pill_v8"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:padding="4dp">
+        android:padding="5dp">
 
-        <ImageButton
-            android:id="@+id/btnNavMic"
-            android:layout_width="48dp"
-            android:layout_height="34dp"
-            android:background="@drawable/bg_nav_active"
-            android:contentDescription="Mic"
-            android:padding="9dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_nav_mic" />
+        <View
+            android:id="@+id/navIndicator"
+            android:layout_width="54dp"
+            android:layout_height="38dp"
+            android:layout_gravity="start|center_vertical"
+            android:background="@drawable/bg_nav_capsule" />
 
-        <ImageButton
-            android:id="@+id/btnNavMacros"
-            android:layout_width="48dp"
-            android:layout_height="34dp"
-            android:layout_marginStart="4dp"
-            android:background="@null"
-            android:contentDescription="Macros"
-            android:padding="9dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_nav_macros" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/btnNavSettings"
-            android:layout_width="48dp"
-            android:layout_height="34dp"
-            android:layout_marginStart="4dp"
-            android:background="@null"
-            android:contentDescription="Settings"
-            android:padding="9dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_nav_settings" />
-    </LinearLayout>
+            <ImageButton
+                android:id="@+id/btnNavMic"
+                android:layout_width="54dp"
+                android:layout_height="38dp"
+                android:background="@null"
+                android:contentDescription="Mic"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_nav_mic" />
+
+            <ImageButton
+                android:id="@+id/btnNavMacros"
+                android:layout_width="54dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:background="@null"
+                android:contentDescription="Macros"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_nav_macros" />
+
+            <ImageButton
+                android:id="@+id/btnNavSettings"
+                android:layout_width="54dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:background="@null"
+                android:contentDescription="Settings"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_nav_settings" />
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>
