@@ -162,9 +162,9 @@ object UiLanguage {
             HINDI to "मैक्रो हटाएं?"
         ),
         "macroDeleteMsg" to mapOf(
-            ENGLISH to "Delete "%s"?",
-            HINGLISH to ""%s" hatayein?",
-            HINDI to ""%s" हटाएं?"
+            ENGLISH to "Delete \"%s\"?",
+            HINGLISH to "\"%s\" hatayein?",
+            HINDI to "\"%s\" हटाएं?"
         ),
         "macroDeleteYes" to mapOf(
             ENGLISH to "Delete",
