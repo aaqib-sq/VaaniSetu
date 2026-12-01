@@ -105,6 +105,19 @@ object HindiCommandParser {
                     continue
                 }
             }
+            if (sep == "फिर" || sep == "phir" || sep == "fir") {
+                // "फिर से / फिर से करो / एक बार फिर" — "फिर" yahan dobara
+                // ka nishan hai, chain-separator nahi; todna mat, warna
+                // "फिर से" "से" ban kar Unknown ho jata hai. "से" poora
+                // shabd ho to hi roko ("सेल्फी" par nahi).
+                val after = text.substring(match.range.last + 1).trimStart()
+                val afterLower = after.lowercase()
+                if (after.isEmpty() || after == "से" || after.startsWith("से ") ||
+                    afterLower == "se" || afterLower.startsWith("se ")
+                ) {
+                    continue
+                }
+            }
             segments.add(text.substring(start, match.range.first).trim())
             start = match.range.last + 1
         }
@@ -126,6 +139,33 @@ object HindiCommandParser {
     private fun containsWord(text: String, word: String): Boolean {
         return Regex("(?<![\\p{L}0-9])${Regex.escape(word)}(?![\\p{L}0-9])")
             .containsMatchIn(text)
+    }
+
+    /** Torch jaisa shabd — exact ya phonetic ~72%+ ("टॉच" ≈ "टॉर्च"). */
+    private val torchWords = listOf(
+        "टॉर्च", "torch", "फ्लैशलाइट", "flashlight", "लाइट", "light"
+    )
+    private val torchOnWords = listOf("जलाओ", "चालू", "ऑन", "on", "जला", "जलाना")
+    private val torchOffWords = listOf("बंद", "बुझाओ", "ऑफ", "off", "बुझा", "बुझा दो")
+
+    /**
+     * Torch phonetic fallback — kisi token ka torch-words se aur kisi token
+     * ka on/off-words se match (exact ya phonetic) mile to true.
+     * "आवाज़ बंद करो" yahan nahi aata: "आवाज़" torch-words se nahi milta.
+     */
+    private fun matchesTorchPhrase(lower: String, stateWords: List<String>): Boolean {
+        val tokens = lower.split(" ").filter { it.isNotEmpty() }
+        val hasTorchWord = tokens.any { token ->
+            torchWords.any { w ->
+                token == w || PhoneticNormalizer.similarity(token, w) >= 0.72
+            }
+        }
+        if (!hasTorchWord) return false
+        return tokens.any { token ->
+            stateWords.any { w ->
+                token == w || PhoneticNormalizer.similarity(token, w) >= 0.72
+            }
+        }
     }
 
     /** "खोल दो" / "दबा दो" / "लिख दो" / "बंद कर दो" ko unke root roop mein lao. */
@@ -176,6 +216,17 @@ object HindiCommandParser {
         text = normalizeDoSuffix(text)
         val lower = text.lowercase()
 
+        // 0b. "फिर से / दोबारा / again" — pichla kaam dobara (Voice Access "Again").
+        // Alag utterance mein aata hai — chain-splitter "फिर" ko yahan nahi todta.
+        if (lower in setOf(
+                "फिर से", "दोबारा", "फिर से करो", "एक बार फिर", "वही फिर से",
+                "फिर से वही करो", "again", "repeat", "do it again",
+                "phir se", "phir se karo", "dobara", "ek baar phir", "vahi phir se"
+            )
+        ) {
+            return VoiceCommand.RepeatLast
+        }
+
         // 1. Number overlay dikhao / chhipao (word-boundary safe)
         if (Regex("(?i)(show\\s+numbers?|numbers?\\s+show|(नंबर|number)\\s+(दिखा|dikha))").containsMatchIn(text)) {
             return VoiceCommand.ShowNumbers
@@ -185,8 +236,15 @@ object HindiCommandParser {
             return VoiceCommand.HideNumbers
         }
 
-        // 2. Wapas / Home
-        if (lower in setOf("वापस", "वापस जाओ", "back", "go back", "पीछे जाओ", "wapas jao", "peeche jao")) {
+        // 2. Wapas / Home — "बैक जाओ / बैक करो / बैक / पीछे" bhi yahin
+        // (M30 finding 1: pehle ye ClickByText("back") ban jate the aur
+        // Pinterest jaise app mein back button na milne par fail hote the).
+        if (lower in setOf(
+                "वापस", "वापस जाओ", "back", "go back", "पीछे जाओ", "wapas jao",
+                "peeche jao", "बैक जाओ", "बैक करो", "बैक", "back jao",
+                "back karo", "पीछे", "पीछे करो"
+            )
+        ) {
             return VoiceCommand.NavigateBack
         }
         if (lower in setOf("होम", "home", "होम स्क्रीन", "home screen", "होम पर जाओ", "go home")) {
@@ -272,7 +330,13 @@ object HindiCommandParser {
         if (lower in setOf(
                 "टॉर्च जलाओ", "टॉर्च चालू करो", "टॉर्च ऑन करो", "टॉर्च ऑन",
                 "फ्लैशलाइट जलाओ", "फ्लैशलाइट चालू करो", "लाइट जलाओ",
-                "torch jalao", "torch chalu karo", "torch on", "flashlight on", "turn on flashlight"
+                "torch jalao", "torch chalu karo", "torch on", "flashlight on", "turn on flashlight",
+                // M30 finding 7 — "टॉर्च" ke galat-sune roop + "लाइट" ke roop:
+                "टॉच जलाओ", "टोर्च जलाओ", "टार्च जलाओ",
+                "टॉच ऑन करो", "टोर्च ऑन करो", "टार्च ऑन करो",
+                "टॉच ऑन", "टोर्च ऑन", "टार्च ऑन",
+                "लाइट ऑन करो", "लाइट ऑन", "लाइट चालू करो",
+                "light jalao", "light on"
             )
         ) {
             return VoiceCommand.ToggleTorch(true)
@@ -280,15 +344,32 @@ object HindiCommandParser {
         if (lower in setOf(
                 "टॉर्च बंद करो", "टॉर्च बुझाओ", "टॉर्च ऑफ करो", "टॉर्च ऑफ",
                 "फ्लैशलाइट बंद करो", "फ्लैशलाइट ऑफ",
-                "torch band karo", "torch off", "flashlight off", "turn off flashlight"
+                "torch band karo", "torch off", "flashlight off", "turn off flashlight",
+                // M30 finding 7/8 — galat-sune roop + "लाइट" ke missing roop:
+                "टॉच बंद करो", "टोर्च बंद करो", "टार्च बंद करो",
+                "टॉच बुझाओ", "टोर्च बुझाओ", "टार्च बुझाओ",
+                "टॉच ऑफ करो", "टोर्च ऑफ करो", "टार्च ऑफ",
+                "लाइट बंद करो", "लाइट बुझाओ", "लाइट ऑफ करो", "लाइट ऑफ",
+                "light band karo", "light bujhao", "light off"
             )
         ) {
+            return VoiceCommand.ToggleTorch(false)
+        }
+        // Torch phonetic fallback (M30 finding 7/8, rule 17) — set mein na ho
+        // to bhi: torch jaisa shabd + on/off wala shabd mile to torch hi samjho.
+        // Jaise "टॉच जला दो" (set mein nahi) → ToggleTorch(true).
+        if (matchesTorchPhrase(lower, torchOnWords)) {
+            return VoiceCommand.ToggleTorch(true)
+        }
+        if (matchesTorchPhrase(lower, torchOffWords)) {
             return VoiceCommand.ToggleTorch(false)
         }
         if (lower in setOf(
                 "आवाज़ बढ़ाओ", "आवाज बढ़ाओ", "वॉल्यूम बढ़ाओ", "आवाज़ तेज़ करो",
                 "आवाज तेज करो", "वॉल्यूम अप", "awaz badhao", "awaaz badhao",
-                "volume badhao", "volume up", "louder"
+                "volume badhao", "volume up", "louder",
+                // M30 finding 3 — nange roop ("और बढ़ाओ" chain-split ke baad "बढ़ाओ" banta hai):
+                "बढ़ाओ", "और बढ़ाओ", "badhao", "aur badhao"
             )
         ) {
             return VoiceCommand.VolumeUp
@@ -296,7 +377,9 @@ object HindiCommandParser {
         if (lower in setOf(
                 "आवाज़ कम करो", "आवाज कम करो", "वॉल्यूम कम करो", "आवाज़ धीमी करो",
                 "आवाज धीरे करो", "वॉल्यूम डाउन", "awaz kam karo", "awaaz kam karo",
-                "volume kam karo", "volume down"
+                "volume kam karo", "volume down",
+                // M30 finding 3 — nange roop:
+                "कम करो", "और कम करो", "kam karo", "aur kam karo"
             )
         ) {
             return VoiceCommand.VolumeDown
@@ -314,6 +397,16 @@ object HindiCommandParser {
             )
         ) {
             return VoiceCommand.VolumeUnmute
+        }
+        // Percent volume (M30 finding 3, rule 14) — "आवाज़ नब्बे परसेंट करो"
+        // / "वॉल्यूम 90 परसेंट" → SetVolume(90). 0-100 ke bahar ho to
+        // aage badho (Unknown) — galat number par chupchaap clamp mat karo.
+        if (containsWord(lower, "परसेंट") || containsWord(lower, "percent") ||
+            lower.contains("%")
+        ) {
+            extractPercent(lower)?.let { pct ->
+                if (pct in 0..100) return VoiceCommand.SetVolume(pct)
+            }
         }
 
         // 2d. Direct Text-Editing Commands (focused input field actions)
@@ -350,11 +443,16 @@ object HindiCommandParser {
             return VoiceCommand.SelectAllText
         }
 
-        // 3. Scroll up / down / left / right + Reels/Shorts swipe phrases
+        // 3. Scroll up / down / left / right + Reels/Shorts swipe phrases.
+        // M30 finding 4 (Voice Access): scroll aur swipe EK hi action hain —
+        // "swipe down" = Scroll(DOWN), "swipe up" = Scroll(UP) (alias, alag
+        // command nahi). "Swipe forwards/backwards" = next/previous reel.
         if (lower in setOf(
                 "नीचे जाओ", "नीचे स्क्रॉल", "नीचे खिसकाओ", "थोड़ा नीचे",
                 "स्क्रॉल डाउन", "अगली रील", "अगला शॉर्ट", "आगे स्वाइप करो",
-                "scroll down", "neeche jao", "neeche khiskao", "next reel", "next short"
+                "scroll down", "neeche jao", "neeche khiskao", "next reel", "next short",
+                "swipe down", "नीचे स्वाइप करो", "स्वाइप डाउन",
+                "swipe forward", "swipe forwards", "आगे स्वाइप"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.DOWN)
@@ -362,21 +460,23 @@ object HindiCommandParser {
         if (lower in setOf(
                 "ऊपर जाओ", "ऊपर स्क्रॉल", "ऊपर खिसकाओ", "थोड़ा ऊपर",
                 "स्क्रॉल अप", "पिछली रील", "पिछला शॉर्ट",
-                "scroll up", "upar jao", "upar khiskao", "previous reel", "previous short"
+                "scroll up", "upar jao", "upar khiskao", "previous reel", "previous short",
+                "swipe up", "ऊपर स्वाइप करो", "स्वाइप अप",
+                "swipe backward", "swipe backwards", "पीछे स्वाइप"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.UP)
         }
         if (lower in setOf(
                 "बाएं जाओ", "बाएं खिसकाओ", "बाएं स्वाइप करो", "लेफ्ट स्वाइप",
-                "swipe left", "bayen jao", "left swipe"
+                "swipe left", "bayen jao", "left swipe", "स्वाइप लेफ्ट"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.LEFT)
         }
         if (lower in setOf(
                 "दाएं जाओ", "दाएं खिसकाओ", "दाएं स्वाइप करो", "राइट स्वाइप",
-                "swipe right", "dayen jao", "right swipe"
+                "swipe right", "dayen jao", "right swipe", "स्वाइप राइट"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.RIGHT)
@@ -417,6 +517,11 @@ object HindiCommandParser {
         if (lower in mediaPausePhrases) {
             return VoiceCommand.ClickByText("pause")
         }
+
+        // 4d. Tab — "मैसेज टैब खोलो" / "होम टैब": tab-bar node ko tarjeeh
+        // (rule 15: navigation ke liye tab, button se upar). OpenApp se
+        // PEHLE — warna "मैसेज टैब खोलो" OpenApp("मैसेज टैब") ban jata.
+        extractTabTarget(lower)?.let { return VoiceCommand.ClickTab(it) }
 
         val tokens = text.split(" ").filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return VoiceCommand.Unknown(text)
@@ -487,6 +592,50 @@ object HindiCommandParser {
         for ((word, value) in HindiDictionary.hindiNumberWords + HindiDictionary.englishNumberWords) {
             if (containsWord(lower, word)) {
                 return value
+            }
+        }
+        return null
+    }
+
+    /**
+     * "नब्बे परसेंट" / "90%" / "पचास परसेंट" se 0-100 number nikalo.
+     * Pehle ank (Devanagari bhi), phir dahai wale shabd, phir 1-35 wale.
+     */
+    fun extractPercent(text: String): Int? {
+        // Pehle Devanagari ank ko Latin mein badlo, phir digit dhoondo.
+        val latinised = text.map { devanagariDigits[it] ?: it }.joinToString("")
+        Regex("\\d+").find(latinised)?.let { match ->
+            return match.value.toIntOrNull()
+        }
+        // Phir shabd dhoondo (shabd ke beech mein hi).
+        val lower = text.lowercase()
+        for ((word, value) in HindiDictionary.hindiPercentWords + HindiDictionary.englishPercentWords) {
+            if (containsWord(lower, word)) {
+                return value
+            }
+        }
+        for ((word, value) in HindiDictionary.hindiNumberWords + HindiDictionary.englishNumberWords) {
+            if (containsWord(lower, word)) {
+                return value
+            }
+        }
+        return null
+    }
+
+    /**
+     * "मैसेज टैब खोलो" / "होम टैब" / "messages tab" se tab ka naam nikalo.
+     * Naam kuch bhi ho sakta hai — service tab-bar node ko tarjeeh dekar
+     * dhoondhti hai, na mile to aam click par girti hai.
+     */
+    private fun extractTabTarget(lower: String): String? {
+        val suffixes = listOf(
+            " टैब खोलो", " टैब दिखाओ", " टैब पर जाओ", " टैब", " tab"
+        )
+        for (suffix in suffixes) {
+            if (lower.endsWith(suffix)) {
+                val name = lower.removeSuffix(suffix).trim()
+                if (name.isNotEmpty()) return name
+                return null
             }
         }
         return null

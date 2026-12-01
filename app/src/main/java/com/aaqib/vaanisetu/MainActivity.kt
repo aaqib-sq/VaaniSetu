@@ -29,6 +29,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -285,6 +286,16 @@ class MainActivity : AppCompatActivity() {
             ) {
                 VaaniAccessibilityService.toggleListeningFromExternal()
             }
+        }
+        // M30 finding 7(d) — torch command fail hua ho (camera permission
+        // deny) to app khulte hi camera permission dobara maango. Sirf tab
+        // jab system abhi bhi poochhne de (ek baar deny hua, permanent nahi)
+        // — "don't ask again" wale haal mein system khud kuch nahi dikhata.
+        if (ActivityCompat.shouldShowRequestPermissionRationale(
+                this, Manifest.permission.CAMERA
+            )
+        ) {
+            requestCameraPermissionIfNeeded()
         }
         checkPermissionGate()
     }

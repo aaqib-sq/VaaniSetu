@@ -70,6 +70,17 @@ sealed class VoiceCommand {
 
     object SelectAllText : VoiceCommand()
 
+    // ---- M30: Repeat last action + absolute volume ----
+
+    /** "फिर से / दोबारा / again" — pichla kaamyaab action ek baar dobara. */
+    object RepeatLast : VoiceCommand()
+
+    /** Volume percent mein set karo (0-100) — "आवाज़ नब्बे परसेंट करो". */
+    data class SetVolume(val percent: Int) : VoiceCommand()
+
+    /** Tab-bar node par click — "मैसेज टैब खोलो" (tab ko tarjeeh). */
+    data class ClickTab(val text: String) : VoiceCommand()
+
     data class Unknown(val raw: String) : VoiceCommand()
 
     /** Log aur UI mein dikhane ke liye Hindi mein bayaan. */
@@ -105,6 +116,9 @@ sealed class VoiceCommand {
         CopyText -> "कॉपी करो"
         PasteText -> "पेस्ट करो"
         SelectAllText -> "सब चुनो"
+        RepeatLast -> "फिर से करो (पिछला काम)"
+        is SetVolume -> "आवाज़ $percent% करो"
+        is ClickTab -> "\"$text\" टैब खोलो"
         is Unknown -> "समझ नहीं आया: $raw"
     }
 }

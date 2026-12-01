@@ -457,6 +457,20 @@ object HindiDictionary {
         "thirty-five" to 35, "thirty five" to 35
     )
 
+    // ---- Percent words (M30: "आवाज़ नब्बे परसेंट करो" → SetVolume(90)) ----
+    // Sirf dahai + सौ — 1-35 ke shabd upar wale maps se aate hain.
+
+    val hindiPercentWords: Map<String, Int> = mapOf(
+        "दस" to 10, "बीस" to 20, "तीस" to 30, "चालीस" to 40, "पचास" to 50,
+        "साठ" to 60, "सत्तर" to 70, "अस्सी" to 80, "नब्बे" to 90, "सौ" to 100
+    )
+
+    val englishPercentWords: Map<String, Int> = mapOf(
+        "ten" to 10, "twenty" to 20, "thirty" to 30, "forty" to 40,
+        "fifty" to 50, "sixty" to 60, "seventy" to 70, "eighty" to 80,
+        "ninety" to 90, "hundred" to 100
+    )
+
     /** Ordinals — value -1 matlab "आखिरी" (last). */
     val hindiOrdinalWords: Map<String, Int> = mapOf(
         "पहला" to 1, "दूसरा" to 2, "तीसरा" to 3, "चौथा" to 4,

@@ -118,6 +118,13 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** Aakhri step ka result — pill par dikhane ke liye. */
     private var lastStepResult = ""
 
+    /**
+     * Aakhri kaamyaab atomic command — "फिर से / again" isi ko dohrata hai.
+     * Sirf ✓ wala step yaad rehta hai; StopListening / RepeatLast / Unknown
+     * kabhi record nahi hote (rule 13: destructive kabhi auto-repeat nahi).
+     */
+    private var lastExecutedCommand: VoiceCommand? = null
+
     private var accessibilityButtonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
     private var screenReceiverRegistered = false
 
@@ -558,6 +565,15 @@ class VaaniAccessibilityService : AccessibilityService() {
             index++
             executeOneAsync(cmd) { result ->
                 lastStepResult = result
+                // "फिर से" ke liye — sirf kaamyaab step yaad rakho; fail hua
+                // step dobara nahi hota, StopListening kabhi dobara nahi hota.
+                if (cmd !is VoiceCommand.StopListening &&
+                    cmd !is VoiceCommand.RepeatLast &&
+                    cmd !is VoiceCommand.Unknown &&
+                    result.contains("✓")
+                ) {
+                    lastExecutedCommand = cmd
+                }
                 postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
                 val delay = when (cmd) {
                     is VoiceCommand.OpenApp -> 800L
@@ -578,11 +594,19 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** ClickByText/TypeText Smart Wait se, baaki sync. */
+    /** ClickByText/TypeText/ClickTab Smart Wait se, baaki sync. */
     private fun executeOneAsync(cmd: VoiceCommand, done: (String) -> Unit) {
         when (cmd) {
             is VoiceCommand.ClickByText -> smartWaitForTextMatch(cmd.text) { match ->
                 done(clickResultFor(cmd.text, match))
+            }
+            is VoiceCommand.ClickTab -> smartWaitForNode(
+                finder = { findTabNode(cmd.text) }
+            ) { node ->
+                done(
+                    if (node != null && clickNode(node)) "\"${cmd.text}\" टैब खोला ✓"
+                    else "\"${cmd.text}\" टैब नहीं मिला"
+                )
             }
             is VoiceCommand.TypeText -> smartWaitForNode(
                 finder = { findEditableNode() }
@@ -661,7 +685,23 @@ class VaaniAccessibilityService : AccessibilityService() {
             if (cmd.isLast) "आखिरी नंबर नहीं मिला" else "नंबर ${cmd.number} नहीं मिला"
         }
         is VoiceCommand.ClickByText -> clickResultFor(cmd.text, findClickableTextNode(cmd.text))
+        is VoiceCommand.ClickTab -> {
+            val node = findTabNode(cmd.text)
+            if (node != null && clickNode(node)) "\"${cmd.text}\" टैब खोला ✓"
+            else "\"${cmd.text}\" टैब नहीं मिला"
+        }
         is VoiceCommand.TypeText -> typeInto(findEditableNode(), cmd)
+        VoiceCommand.RepeatLast -> {
+            val last = lastExecutedCommand
+            if (last == null) {
+                "दोहराने के लिए कुछ नहीं है"
+            } else {
+                // Khud ko dobara record mat karo — "फिर से" hamesha usi
+                // asal action ko dohrata hai, apne aap ko nahi.
+                executeOneSync(last)
+            }
+        }
+        is VoiceCommand.SetVolume -> setVolumePercent(cmd.percent)
         is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
         VoiceCommand.ShowNumbers -> when {
             !isNumberBadgesEnabled(this) ->
@@ -1002,6 +1042,73 @@ class VaaniAccessibilityService : AccessibilityService() {
         return TextMatch(sorted[0].node, sorted.size)
     }
 
+    /**
+     * Tab-bar node dhoondo (M30 finding 5, rule 15) — "मैसेज टैब खोलो" par
+     * screen ke andar wala "Message" button nahi, neeche wala Messages TAB
+     * chahiye. Tab-bar node (neeche ke 20% mein ya TabLayout /
+     * BottomNavigation ke andar) ko +50 bonus — tab hamesha button se upar.
+     * Koi tab-bar node na mile to aam click wala best node hi lo.
+     */
+    private fun findTabNode(rawText: String): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        val query = rawText.trim().lowercase()
+        val candidates = HindiDictionary.buttonCandidates(query)
+        val screenH = resources.displayMetrics.heightPixels.toFloat()
+        var best: AccessibilityNodeInfo? = null
+        var bestScore = -1.0
+        var bestTop = Int.MAX_VALUE
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val node = stack.removeLast()
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { stack.add(it) }
+            }
+            if (node.isPassword) continue
+            val label = nodeLabel(node).lowercase()
+            if (label.isEmpty()) continue
+            var base = -1.0
+            for (candidate in candidates) {
+                val c = candidate.lowercase()
+                base = maxOf(base, when {
+                    label == c -> 100.0
+                    labelHasWord(label, c) && label.startsWith(c) -> 80.0
+                    labelHasWord(label, c) -> 60.0
+                    else -> -1.0
+                })
+            }
+            if (base < 0) continue
+            val clickable = clickableAncestor(node) ?: continue
+            val bounds = Rect()
+            clickable.getBoundsInScreen(bounds)
+            if (bounds.width() <= 0 || bounds.height() <= 0) continue
+            val score = base + if (isInTabBar(clickable, screenH)) 50.0 else 0.0
+            if (score > bestScore || (score == bestScore && bounds.top < bestTop)) {
+                bestScore = score
+                best = clickable
+                bestTop = bounds.top
+            }
+        }
+        return best
+    }
+
+    /** Node tab-bar mein hai ya nahi — neeche ke 20% mein, ya tab wale class ke andar. */
+    private fun isInTabBar(node: AccessibilityNodeInfo, screenH: Float): Boolean {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.top >= screenH * 0.8f) return true
+        var cur: AccessibilityNodeInfo? = node
+        while (cur != null) {
+            val cls = cur.className?.toString().orEmpty()
+            if (cls.contains("TabLayout", ignoreCase = true) ||
+                cls.contains("BottomNavigation", ignoreCase = true) ||
+                cls.contains("NavigationBarView", ignoreCase = true)
+            ) return true
+            cur = cur.parent
+        }
+        return false
+    }
+
     // ---- Rock-solid TypeText ----
 
     private fun findEditableNode(): AccessibilityNodeInfo? {
@@ -1072,6 +1179,23 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Volume percent mein set karo (rule 14) — round(N/100 × max), 0-100. */
+    private fun setVolumePercent(percent: Int): String {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return "ऑडियो सर्विस उपलब्ध नहीं है"
+        return try {
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val pct = percent.coerceIn(0, 100)
+            val level = ((pct * max + 50) / 100).coerceIn(0, max)
+            am.setStreamVolume(
+                AudioManager.STREAM_MUSIC, level, AudioManager.FLAG_SHOW_UI
+            )
+            "आवाज़ $pct% की ✓"
+        } catch (e: Exception) {
+            "आवाज़ बदल नहीं पाया"
+        }
+    }
+
     private fun toggleTorch(enable: Boolean): String {
         val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager
             ?: return "कैमरा/टॉर्च उपलब्ध नहीं है"
@@ -1082,6 +1206,11 @@ class VaaniAccessibilityService : AccessibilityService() {
             } ?: cm.cameraIdList.firstOrNull() ?: return "टॉर्च नहीं मिली"
             cm.setTorchMode(cameraId, enable)
             if (enable) "टॉर्च चालू ✓" else "टॉर्च बंद ✓"
+        } catch (e: SecurityException) {
+            // M30 finding 7 — permission deny par alag sandesh: user ko
+            // saaf pata chale ki wajah permission hai, torch kharab nahi.
+            // (MainActivity onResume mein camera permission dobara maangti hai.)
+            "कैमरे की इजाज़त नहीं है — Settings में Camera on करें"
         } catch (e: Exception) {
             "टॉर्च बदल नहीं पाया"
         }
@@ -1141,7 +1270,7 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun scroll(direction: ScrollDirection): Boolean {
         val root = rootInActiveWindow
         if (root != null && (direction == ScrollDirection.DOWN || direction == ScrollDirection.UP)) {
-            val target = findFirstScrollable(root)
+            val target = findVerticalScrollable(root)
             if (target != null) {
                 val action = if (direction == ScrollDirection.DOWN) {
                     AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
@@ -1183,13 +1312,28 @@ class VaaniAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
-    private fun findFirstScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isScrollable && node.isVisibleToUser) return node
+    /**
+     * UP/DOWN ke liye VERTICAL scrollable dhoondo (M30 finding 6) —
+     * horizontal ViewPager / HorizontalScrollView ko chhodo. Instagram mein
+     * pehla scrollable node horizontal tab ViewPager hota hai; us par
+     * ACTION_SCROLL_FORWARD "नीचे जाओ" ko LEFT swipe bana deta tha (tab palat
+     * jate the). Gesture (swipeScreen) ke coordinates pehle se sahi hain.
+     */
+    private fun findVerticalScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable && node.isVisibleToUser && !isHorizontalContainer(node)) {
+            return node
+        }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            findFirstScrollable(child)?.let { return it }
+            findVerticalScrollable(child)?.let { return it }
         }
         return null
+    }
+
+    private fun isHorizontalContainer(node: AccessibilityNodeInfo): Boolean {
+        val cls = node.className?.toString().orEmpty()
+        return cls.contains("ViewPager", ignoreCase = true) ||
+            cls.contains("HorizontalScrollView", ignoreCase = true)
     }
 
     // ---- Click helpers ----
