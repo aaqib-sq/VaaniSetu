@@ -75,6 +75,9 @@ sealed class VoiceCommand {
     /** "फिर से / दोबारा / again" — pichla kaamyaab action ek baar dobara. */
     object RepeatLast : VoiceCommand()
 
+    /** "फिर से पूरा / again whole thing" — pichli POORI chain dobara (B11, M31). */
+    object RepeatChain : VoiceCommand()
+
     /** Volume percent mein set karo (0-100) — "आवाज़ नब्बे परसेंट करो". */
     data class SetVolume(val percent: Int) : VoiceCommand()
 
@@ -117,6 +120,7 @@ sealed class VoiceCommand {
         PasteText -> "पेस्ट करो"
         SelectAllText -> "सब चुनो"
         RepeatLast -> "फिर से करो (पिछला काम)"
+        RepeatChain -> "पूरी चेन फिर से दोहराओ"
         is SetVolume -> "आवाज़ $percent% करो"
         is ClickTab -> "\"$text\" टैब खोलो"
         is Unknown -> "समझ नहीं आया: $raw"

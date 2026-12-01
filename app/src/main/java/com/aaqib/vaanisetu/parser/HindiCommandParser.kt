@@ -63,8 +63,27 @@ object HindiCommandParser {
     /** Media pause phrases. */
     private val mediaPausePhrases = setOf(
         "वीडियो रोको", "video roko", "मीडिया पॉज़", "media pause",
-        "वीडियो पॉज़", "video pause", "मीडिया रोको", "media roko"
+        "वीडियो पॉज़", "video pause", "मीडिया रोको", "media roko",
+        // B9 (M31): media noun + "बंद करो" = media rokna, app band karna nahi.
+        // 2b2 mein ye nouns exclude hain, isliye yahan ClickByText("pause") banta hai.
+        "गाना बंद करो", "gaana band karo", "वीडियो बंद करो", "video band karo",
+        "फोटो बंद करो", "photo band karo", "गीत बंद करो", "geet band karo",
+        "संगीत बंद करो", "sangeet band karo", "म्यूजिक बंद करो", "music band karo",
+        "मीडिया बंद करो", "media band karo"
     )
+
+    /**
+     * Media noun — gaana/video/photo/geet/sangeet/music/media. 2b2 (app-close)
+     * se exclude karne ke liye: inke saath "बंद करो" media-pause hai, app-close nahi.
+     */
+    private fun isMediaNoun(word: String): Boolean {
+        val w = word.trim().lowercase()
+        return w in setOf(
+            "गाना", "gaana", "गीत", "geet", "संगीत", "sangeet",
+            "म्यूजिक", "music", "वीडियो", "video", "फोटो", "photo",
+            "मीडिया", "media"
+        )
+    }
 
     /**
      * Chain todne wala pattern — shabd ke beech mein hi mile to hi tode.
@@ -88,38 +107,98 @@ object HindiCommandParser {
     }
 
     /**
-     * Chain ko segments mein todo — lekin "लिखकर / लिख के सर्च करो" par
-     * split mat karo: wahan TypeText(text, submitAfterType = true) banta
-     * hai, do alag step nahi.
+     * Chain ko segments mein todo — lekin separator sirf tabhi boundary hai
+     * jab uske DONO taraf ke spans alag-alag valid commands hon (B6, rule 9).
+     * Type/Search payload ke andar "और"/"फिर" aaye ("टॉम और जैरी सर्च करो",
+     * "राम फिर श्याम लिखो") to split mat karo — poora payload ek command
+     * mein rehta hai, "टॉम और" chup-chaap nahi kho jata.
+     * "लिखकर / लिख के सर्च करो" aur "फिर से" wale purane guards bhi rehte hain.
+     * Do baarikiyan (M31 self-check ne pakdi):
+     *  - Guarded separator (jaise "लिख के" + सर्च) right span ko kaat nahi
+     *    sakta — right span agle NON-guarded separator tak (ya aakhir tak)
+     *    jaata hai, warna "यूट्यूब खोलो और फिर नात लिख के सर्च करो" toot
+     *    nahi pata ("नात" akela Unknown ban jata).
+     *  - Compound "और फिर" ke baad "से" aaye ("...और फिर से दबाओ") to
+     *    "फिर से" RepeatLast ka hissa hai — match ko "और" tak chhota karo,
+     *    taaki tail "फिर से दबाओ" bane, "से दबाओ" nahi.
+     *  - Aas-paas ke do separators ("और उसके बाद") ek hi boundary hain.
      */
     private fun splitChain(text: String): List<String> {
+        val rawMatches = chainSeparator.findAll(text).toList()
+        if (rawMatches.isEmpty()) return listOf(text).filter { it.isNotEmpty() }
+        // (start, end) — compound "और फिर" + "से" ko "और" tak chhota karo.
+        val matches = rawMatches.map { m ->
+            val sep = m.value.replace(Regex("\\s+"), "").lowercase()
+            val after = text.substring(m.range.last + 1).trimStart()
+            if (sep in setOf("औरफिर", "aurphir", "aurfir") &&
+                (after == "से" || after.startsWith("से ") ||
+                    after.lowercase() == "se" || after.lowercase().startsWith("se "))
+            ) {
+                val firstWordEnd = m.value.indexOfFirst { it.isWhitespace() }
+                    .takeIf { it > 0 } ?: m.value.length
+                m.range.first to (m.range.first + firstWordEnd)
+            } else {
+                m.range.first to (m.range.last + 1)
+            }
+        }
+        fun isGuarded(start: Int, end: Int): Boolean {
+            val sep = text.substring(start, end)
+                .replace(Regex("\\s+"), "").lowercase()
+            val after = text.substring(end).trimStart()
+            // "लिखकर / लिख के सर्च करो" — TypeText, split nahi.
+            if (sep in setOf("लिखकर", "likhkar", "लिखके", "likhke") &&
+                (after.startsWith("सर्च") || after.lowercase().startsWith("search"))
+            ) {
+                return true
+            }
+            // "फिर से" — "फिर" yahan dobara ka nishan hai, separator nahi.
+            // "से" poora shabd ho to hi roko ("सेल्फी" par nahi).
+            if (sep in setOf("फिर", "phir", "fir") &&
+                (after.isEmpty() || after == "से" || after.startsWith("से ") ||
+                    after.lowercase() == "se" || after.lowercase().startsWith("se "))
+            ) {
+                return true
+            }
+            return false
+        }
         val segments = ArrayList<String>()
         var start = 0
-        for (match in chainSeparator.findAll(text)) {
-            val sep = match.value.replace(Regex("\\s+"), "").lowercase()
-            if (sep == "लिखकर" || sep == "likhkar" ||
-                sep == "लिखके" || sep == "likhke"
-            ) {
-                val after = text.substring(match.range.last + 1).trimStart()
-                if (after.startsWith("सर्च") || after.lowercase().startsWith("search")) {
+        var i = 0
+        while (i < matches.size) {
+            val (mStart, mEnd) = matches[i]
+            if (mStart < start || isGuarded(mStart, mEnd)) {
+                i++
+                continue
+            }
+            // Right span: guarded matches ko paar karo; aas-paas ke
+            // non-guarded separators isi boundary ka hissa hain.
+            var consumeEnd = mEnd
+            var rightEnd = text.length
+            var j = i + 1
+            while (j < matches.size) {
+                val (s2, e2) = matches[j]
+                if (isGuarded(s2, e2)) {
+                    j++
                     continue
                 }
-            }
-            if (sep == "फिर" || sep == "phir" || sep == "fir") {
-                // "फिर से / फिर से करो / एक बार फिर" — "फिर" yahan dobara
-                // ka nishan hai, chain-separator nahi; todna mat, warna
-                // "फिर से" "से" ban kar Unknown ho jata hai. "से" poora
-                // shabd ho to hi roko ("सेल्फी" par nahi).
-                val after = text.substring(match.range.last + 1).trimStart()
-                val afterLower = after.lowercase()
-                if (after.isEmpty() || after == "से" || after.startsWith("से ") ||
-                    afterLower == "se" || afterLower.startsWith("se ")
-                ) {
+                if (text.substring(consumeEnd, s2).isBlank()) {
+                    consumeEnd = e2
+                    j++
                     continue
                 }
+                rightEnd = s2
+                break
             }
-            segments.add(text.substring(start, match.range.first).trim())
-            start = match.range.last + 1
+            val left = text.substring(start, mStart).trim()
+            val right = text.substring(consumeEnd, rightEnd).trim()
+            val leftOk = left.isNotEmpty() && parseSingle(left) !is VoiceCommand.Unknown
+            val rightOk = right.isNotEmpty() && parseSingle(right) !is VoiceCommand.Unknown
+            if (leftOk && rightOk) {
+                segments.add(left)
+                start = consumeEnd
+            }
+            // Warna separator payload ka hissa hai — todna mat.
+            i++
         }
         segments.add(text.substring(start).trim())
         return segments.filter { it.isNotEmpty() }
@@ -168,6 +247,47 @@ object HindiCommandParser {
         }
     }
 
+    /**
+     * StopListening phrase check (B10, M31) — word-boundary + nazdeeki.
+     * Listen-word aur stop-word DONO poore shabd hon aur aas-paas hon
+     * (beech mein zyada se zyada 2 shabd): "सुनना बंद करो" ✓,
+     * "माइक्रोसॉफ्ट टीम्स बंद करो" ✗ ("माइक" poora shabd nahi),
+     * "माइक चालू करके वीडियो बंद करो" ✗ (beech mein 3 shabd).
+     */
+    private fun isStopListeningPhrase(rawLower: String): Boolean {
+        val listenWords = listOf(
+            "सुनना", "सुना", "सुनो", "सोना", "माइक", "लिसनिंग", "listening"
+        )
+        val stopWords = listOf("बंद", "रोको", "स्टॉप", "stop")
+        fun positions(words: List<String>): List<IntRange> {
+            val out = ArrayList<IntRange>()
+            for (w in words) {
+                // Boundary mein \p{M} (marks: virama, matra, nukta) bhi —
+                // bina iske "माइक" "माइक्रोसॉफ्ट" ke andar match ho jata hai
+                // (virama \p{L} nahi hai), aur Rule 0 galat stop kar deta hai.
+                val re = Regex("(?<![\\p{L}\\p{M}0-9])${Regex.escape(w)}(?![\\p{L}\\p{M}0-9])")
+                re.findAll(rawLower).forEach { out.add(it.range) }
+            }
+            return out
+        }
+        val listenPos = positions(listenWords)
+        val stopPos = positions(stopWords)
+        if (listenPos.isEmpty() || stopPos.isEmpty()) return false
+        for (lp in listenPos) {
+            for (sp in stopPos) {
+                val between = if (lp.last < sp.first) {
+                    rawLower.substring(lp.last + 1, sp.first)
+                } else {
+                    rawLower.substring(sp.last + 1, lp.first)
+                }
+                val betweenWords = between.trim()
+                    .split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (betweenWords.size <= 2) return true
+            }
+        }
+        return false
+    }
+
     /** "खोल दो" / "दबा दो" / "लिख दो" / "बंद कर दो" ko unke root roop mein lao. */
     private fun normalizeDoSuffix(text: String): String {
         var result = text
@@ -202,13 +322,11 @@ object HindiCommandParser {
         // 0. Sunna band karo — cleanFillers SE PEHLE: "सुनो" khud filler hai,
         // warna "सुनो बंद करो" se "सुनो" katkar "बंद करो" ban jata aur
         // galti se Home chala jata. "सोना" = "सुनना" ka galat-suna roop.
+        // B10 (M31): substring nahi — word-boundary + nazdeeki: "माइक्रोसॉफ्ट
+        // टीम्स बंद करो" mein "माइक" poora shabd nahi hai (stop nahi), aur
+        // "माइक चालू करके वीडियो बंद करो" mein listen/stop door-door hain.
         val rawLower = text.lowercase()
-        val hasListenWord = listOf(
-            "सुनना", "सुना", "सुनो", "सोना", "माइक", "लिसनिंग", "listening"
-        ).any { rawLower.contains(it) }
-        val hasStopWord = listOf("बंद", "रोको", "स्टॉप", "stop")
-            .any { rawLower.contains(it) }
-        if (hasListenWord && hasStopWord) {
+        if (isStopListeningPhrase(rawLower)) {
             return VoiceCommand.StopListening
         }
         text = HindiDictionary.cleanFillers(text)
@@ -218,13 +336,27 @@ object HindiCommandParser {
 
         // 0b. "फिर से / दोबारा / again" — pichla kaam dobara (Voice Access "Again").
         // Alag utterance mein aata hai — chain-splitter "फिर" ko yahan nahi todta.
+        // B11 (M31): "फिर से दबाओ / दोबारा दबाओ" bhi RepeatLast hain.
         if (lower in setOf(
                 "फिर से", "दोबारा", "फिर से करो", "एक बार फिर", "वही फिर से",
                 "फिर से वही करो", "again", "repeat", "do it again",
-                "phir se", "phir se karo", "dobara", "ek baar phir", "vahi phir se"
+                "phir se", "phir se karo", "dobara", "ek baar phir", "vahi phir se",
+                "फिर से दबाओ", "दोबारा दबाओ", "फिर से दबा", "दोबारा दबा",
+                "phir se dabao", "dobara dabao"
             )
         ) {
             return VoiceCommand.RepeatLast
+        }
+
+        // 0c. "फिर से पूरा / again whole thing" — pichli POORI chain dobara
+        // (B11, M31; Turn 012 rule 13 ka doosra scope). Atomic RepeatLast se alag.
+        if (lower in setOf(
+                "फिर से पूरा", "पूरा फिर से", "फिर से पूरा करो", "पूरा दोहराओ",
+                "again whole thing", "repeat whole thing", "whole thing again",
+                "phir se poora", "phir se poora karo"
+            )
+        ) {
+            return VoiceCommand.RepeatChain
         }
 
         // 1. Number overlay dikhao / chhipao (word-boundary safe)
@@ -264,33 +396,9 @@ object HindiCommandParser {
             return VoiceCommand.CloseCurrentApp
         }
 
-        // 2b2. "<ऐप> बंद करो / बंद कर दो / close" — dictionary YA phone mein
-        // installed kisi bhi launcher app (jaise Pinterest) ka naam mile to
-        // seedha Home (CloseCurrentApp), "close" button dabana nahi.
-        val closeSuffixes = listOf(
-            "बंद करो", "बंद कर दो", "को बंद करो", "को बंद कर दो",
-            "band karo", "band kar do", "ko band karo", "ko band kar do",
-            "close karo", "close kar do", "close"
-        )
-        val matchedSuffix = closeSuffixes.firstOrNull { lower.endsWith(it) }
-        if (matchedSuffix != null) {
-            val before = lower.removeSuffix(matchedSuffix)
-                .removeSuffix(" को")
-                .removeSuffix(" ko")
-                .removeSuffix(" ऐप")
-                .removeSuffix(" एप")
-                .removeSuffix(" app")
-                .trim()
-            if (before.isNotEmpty()) {
-                val inDict = HindiDictionary.resolveAppName(before, allowContains = true) != null
-                val inInstalled = VaaniAccessibilityService.isInstalledApp(before)
-                if (inDict || inInstalled) {
-                    return VoiceCommand.CloseCurrentApp
-                }
-            }
-        }
-
-        // 2c. System & Hardware Commands — OpenApp aur ClickByText SE PEHLE
+        // 2c. System & Hardware Commands — 2b2 (app-close) SE PEHLE (B9, M31):
+        // "टॉर्च बंद करो" par Torch app installed ho to bhi torch hi
+        // band ho, CloseCurrentApp nahi. OpenApp aur ClickByText se bhi pehle.
         if (lower in setOf(
                 "नोटिफिकेशन खोलो", "नोटिफिकेशन दिखाओ", "नोटिफिकेशन पैनल",
                 "नोटिफिकेशन", "सूचना दिखाओ", "show notifications", "open notifications"
@@ -409,6 +517,35 @@ object HindiCommandParser {
             }
         }
 
+        // 2b2. "<ऐप> बंद करो / बंद कर दो / close" — dictionary YA phone mein
+        // installed kisi bhi launcher app (jaise Pinterest) ka naam mile to
+        // seedha Home (CloseCurrentApp), "close" button dabana nahi.
+        // B9 (M31): media noun (गाना/वीडियो/फोटो...) yahan se EXCLUDE —
+        // "गाना बंद करो" ka matlab gaana rokna hai, Gaana app band karna nahi;
+        // ye aage 4c media-pause par girta hai (ClickByText("pause")).
+        val closeSuffixes = listOf(
+            "बंद करो", "बंद कर दो", "को बंद करो", "को बंद कर दो",
+            "band karo", "band kar do", "ko band karo", "ko band kar do",
+            "close karo", "close kar do", "close"
+        )
+        val matchedSuffix = closeSuffixes.firstOrNull { lower.endsWith(it) }
+        if (matchedSuffix != null) {
+            val before = lower.removeSuffix(matchedSuffix)
+                .removeSuffix(" को")
+                .removeSuffix(" ko")
+                .removeSuffix(" ऐप")
+                .removeSuffix(" एप")
+                .removeSuffix(" app")
+                .trim()
+            if (before.isNotEmpty() && !isMediaNoun(before)) {
+                val inDict = HindiDictionary.resolveAppName(before, allowContains = true) != null
+                val inInstalled = VaaniAccessibilityService.isInstalledApp(before)
+                if (inDict || inInstalled) {
+                    return VoiceCommand.CloseCurrentApp
+                }
+            }
+        }
+
         // 2d. Direct Text-Editing Commands (focused input field actions)
         if (lower in setOf(
                 "सब मिटाओ", "सारा मिटाओ", "पूरा मिटाओ", "टेक्स्ट साफ करो",
@@ -419,7 +556,11 @@ object HindiCommandParser {
         }
         if (lower in setOf(
                 "मिटाओ", "एक शब्द मिटाओ", "पीछे मिटाओ", "बैकस्पेस",
-                "mitao", "backspace", "delete word", "delete last word"
+                "mitao", "backspace", "delete word", "delete last word",
+                // B12 (M31): "डिलीट करो" bhi text-action hai (button click nahi) —
+                // field focus mein ho to aakhri shabd mitao; field na ho to
+                // service Delete button par girti hai (deleteLastWordOrClickDelete).
+                "डिलीट करो", "delete karo", "डिलीट", "delete"
             )
         ) {
             return VoiceCommand.DeleteLastWord
@@ -492,6 +633,15 @@ object HindiCommandParser {
             }
         Regex("(?i)^(सर्च|search)\\s+(करो|karo)\\s+(.+)$").find(text)?.let {
             return VoiceCommand.TypeText(it.groupValues[3].trim(), submitAfterType = true)
+        }
+        // "X सर्च करो" (trailing form, B6) — "टॉम और जैरी सर्च करो" → poora
+        // query TypeText banta hai. Bina iske "X सर्च करो" ClickByText("search")
+        // ban kar query kho deta hai. "सर्च करो X" ka ulta kram hai.
+        Regex("(?i)^(.+?)\\s+(सर्च|search)\\s+(करो|karo)$").find(text)?.let {
+            val query = it.groupValues[1].trim()
+            if (query.isNotEmpty()) {
+                return VoiceCommand.TypeText(query, submitAfterType = true)
+            }
         }
         if (lower == "सर्च करो" || lower == "search karo") {
             return VoiceCommand.ClickByText("सर्च")

@@ -122,8 +122,50 @@ class VaaniAccessibilityService : AccessibilityService() {
      * Aakhri kaamyaab atomic command — "फिर से / again" isi ko dohrata hai.
      * Sirf ✓ wala step yaad rehta hai; StopListening / RepeatLast / Unknown
      * kabhi record nahi hote (rule 13: destructive kabhi auto-repeat nahi).
+     * B11 (M31): saath mein package + time bhi yaad rakho — doosre app mein
+     * jaakar "फिर से" bolo to purana action dobara nahi chalna chahiye.
      */
     private var lastExecutedCommand: VoiceCommand? = null
+    private var lastExecutedPackage: String? = null
+    private var lastExecutedAt: Long = 0L
+
+    /** Aakhri poori chain — "फिर से पूरा / again whole thing" isi ko dohrata hai. */
+    private var lastExecutedChain: List<VoiceCommand>? = null
+    private var lastChainPackage: String? = null
+    private var lastChainAt: Long = 0L
+
+    /** Abhi foreground mein kaunsa app hai (package) — repeat staleness ke liye. */
+    private fun currentForegroundPackage(): String? {
+        return try {
+            rootInActiveWindow?.packageName?.toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Atomic repeat stale hai ya nahi — package badla ho to stale. */
+    private fun isAtomicRepeatStale(): Boolean {
+        val stored = lastExecutedPackage ?: return false
+        val current = currentForegroundPackage() ?: return false
+        return stored != current
+    }
+
+    /** Chain repeat stale hai ya nahi — package badla ho to stale. */
+    private fun isChainRepeatStale(): Boolean {
+        val stored = lastChainPackage ?: return false
+        val current = currentForegroundPackage() ?: return false
+        return stored != current
+    }
+
+    /** Naya session / band — pichla action bhool jao (stale repeat se bacho). */
+    private fun clearRepeatMemory() {
+        lastExecutedCommand = null
+        lastExecutedPackage = null
+        lastExecutedAt = 0L
+        lastExecutedChain = null
+        lastChainPackage = null
+        lastChainAt = 0L
+    }
 
     private var accessibilityButtonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
     private var screenReceiverRegistered = false
@@ -193,6 +235,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         numberedNodes = emptyList()
+        clearRepeatMemory()
         if (instance == this) instance = null
     }
 
@@ -368,12 +411,21 @@ class VaaniAccessibilityService : AccessibilityService() {
             stopListeningSession()
             return
         }
+        // B10 (M31): StopListening macro se PEHLE — system phrase hamesha jeete.
+        // Sirf tab jab chain ka PEHLA step hi stop ho ("यूट्यूब खोलो और सुनना
+        // बंद करो" mein pehla step YouTube chalna chahiye, isliye firstOrNull).
+        val parsed = HindiCommandParser.parseChain(text)
+        if (parsed.firstOrNull() is VoiceCommand.StopListening) {
+            postStep(onStep, "सुनना बंद कर दिया ✓")
+            stopListeningSession()
+            return
+        }
         val macro = MacroStore.findByTrigger(this, text)
         val commands = if (macro != null) {
             postStep(onStep, "मैक्रो चला: ${macro.triggerPhrase} ✓")
             HindiCommandParser.parseChain(macro.commandChain)
         } else {
-            HindiCommandParser.parseChain(text)
+            parsed
         }
         if (commands.isEmpty()) {
             postStep(onStep, "कोई कमांड समझ नहीं आया।")
@@ -477,6 +529,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             consecutiveNoMatchCount = 0
             consecutiveRecoverErrors = 0
             lastErrorWasRecoverable = false
+            clearRepeatMemory()
             resetInactivityTimer()
             engine.startListening()
             feedbackPillManager?.showListening()
@@ -513,6 +566,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         cancelInactivityTimer()
         consecutiveNoMatchCount = 0
         consecutiveRecoverErrors = 0
+        clearRepeatMemory()
         try {
             speechEngine?.stopListening()
         } catch (e: Exception) {
@@ -554,6 +608,19 @@ class VaaniAccessibilityService : AccessibilityService() {
         var index = 0
         fun runNext() {
             if (index >= commands.size) {
+                // "फिर से पूरा" ke liye — sirf asal steps yaad rakho
+                // (StopListening / Repeat / Unknown dobara nahi chalte).
+                val replayable = commands.filter {
+                    it !is VoiceCommand.StopListening &&
+                        it !is VoiceCommand.RepeatLast &&
+                        it !is VoiceCommand.RepeatChain &&
+                        it !is VoiceCommand.Unknown
+                }
+                if (replayable.isNotEmpty()) {
+                    lastExecutedChain = replayable
+                    lastChainPackage = currentForegroundPackage()
+                    lastChainAt = SystemClock.uptimeMillis()
+                }
                 postStep(onStep, "सभी स्टेप पूरे ✓")
                 feedbackPillManager?.showMessage(
                     lastStepResult.ifBlank { "सभी स्टेप पूरे ✓" }
@@ -567,12 +634,16 @@ class VaaniAccessibilityService : AccessibilityService() {
                 lastStepResult = result
                 // "फिर से" ke liye — sirf kaamyaab step yaad rakho; fail hua
                 // step dobara nahi hota, StopListening kabhi dobara nahi hota.
+                // B11 (M31): package + time bhi yaad rakho (stale repeat se bacho).
                 if (cmd !is VoiceCommand.StopListening &&
                     cmd !is VoiceCommand.RepeatLast &&
+                    cmd !is VoiceCommand.RepeatChain &&
                     cmd !is VoiceCommand.Unknown &&
                     result.contains("✓")
                 ) {
                     lastExecutedCommand = cmd
+                    lastExecutedPackage = currentForegroundPackage()
+                    lastExecutedAt = SystemClock.uptimeMillis()
                 }
                 postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
                 val delay = when (cmd) {
@@ -597,6 +668,29 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** ClickByText/TypeText/ClickTab Smart Wait se, baaki sync. */
     private fun executeOneAsync(cmd: VoiceCommand, done: (String) -> Unit) {
         when (cmd) {
+            is VoiceCommand.RepeatLast -> {
+                // B11 (M31): async raste se — Smart Wait (4.5s) ke saath,
+                // taaki screen badli ho to bhi node dobara dhoondha jaye.
+                val last = lastExecutedCommand
+                if (last == null || isAtomicRepeatStale()) {
+                    done("दोहराने के लिए कुछ नहीं है")
+                } else {
+                    // Khud ko dobara record mat karo — "फिर से" hamesha usi
+                    // asal action ko dohrata hai, apne aap ko nahi.
+                    executeOneAsync(last, done)
+                }
+            }
+            is VoiceCommand.RepeatChain -> {
+                // B11 (M31): poori chain dobara — done tabhi jab replay poora ho.
+                val chain = lastExecutedChain
+                if (chain.isNullOrEmpty() || isChainRepeatStale()) {
+                    done("दोहराने के लिए कोई चेन नहीं है")
+                } else {
+                    executeChain(chain, onStep = {}) {
+                        done("पूरी चेन दोहराई ✓")
+                    }
+                }
+            }
             is VoiceCommand.ClickByText -> smartWaitForTextMatch(cmd.text) { match ->
                 done(clickResultFor(cmd.text, match))
             }
@@ -693,12 +787,32 @@ class VaaniAccessibilityService : AccessibilityService() {
         is VoiceCommand.TypeText -> typeInto(findEditableNode(), cmd)
         VoiceCommand.RepeatLast -> {
             val last = lastExecutedCommand
-            if (last == null) {
+            if (last == null || isAtomicRepeatStale()) {
                 "दोहराने के लिए कुछ नहीं है"
             } else {
                 // Khud ko dobara record mat karo — "फिर से" hamesha usi
                 // asal action ko dohrata hai, apne aap ko nahi.
+                // (Aam rasta executeOneAsync hai — Smart Wait ke saath;
+                // ye sync branch sirf fallback hai.)
                 executeOneSync(last)
+            }
+        }
+        is VoiceCommand.RepeatChain -> {
+            // Sync fallback (aam rasta executeOneAsync hai) — steps ek-ek
+            // karke sync chalao; fail hote hi ruko.
+            val chain = lastExecutedChain
+            if (chain.isNullOrEmpty() || isChainRepeatStale()) {
+                "दोहराने के लिए कोई चेन नहीं है"
+            } else {
+                var failed: String? = null
+                for (step in chain) {
+                    val r = executeOneSync(step)
+                    if (!r.contains("✓")) {
+                        failed = r
+                        break
+                    }
+                }
+                failed ?: "पूरी चेन दोहराई ✓"
             }
         }
         is VoiceCommand.SetVolume -> setVolumePercent(cmd.percent)
@@ -765,7 +879,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         is VoiceCommand.ToggleTorch -> toggleTorch(cmd.enable)
         VoiceCommand.ClearText -> editFocusedText(clearAll = true)
-        VoiceCommand.DeleteLastWord -> editFocusedText(clearAll = false)
+        VoiceCommand.DeleteLastWord -> deleteLastWordOrClickDelete()
         VoiceCommand.CopyText -> performFocusedClipboardAction(
             AccessibilityNodeInfo.ACTION_COPY, "कॉपी किया ✓", "copy"
         )
@@ -1128,6 +1242,14 @@ class VaaniAccessibilityService : AccessibilityService() {
         return null
     }
 
+    /**
+     * TypeText — B12 phase 1 (M31): cursor-append, replace-all nahi.
+     * Field mein "सीता" likha ho aur user bole "लिखो राम" to field
+     * "सीताराम" hota hai, sirf "राम" nahi. Existing text padhkar naya text
+     * cursor par jodo; existing text padh na paye (custom view) to
+     * ACTION_SET_TEXT se replace karna data-loss ho sakta hai — us haal mein
+     * clipboard+paste se cursor par insert karo (safe).
+     */
     private fun typeInto(node: AccessibilityNodeInfo?, cmd: VoiceCommand.TypeText): String {
         if (node == null) return "लिखने की जगह नहीं मिली"
         if (node.isPassword) return "पासवर्ड फील्ड में टाइप नहीं करता"
@@ -1135,26 +1257,50 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (!node.isFocused) {
             node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
+        val existing = node.text?.toString()
+        if (existing == null) {
+            // Text padh nahi paye — paste-insert (replace nahi).
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("vaanisetu", cmd.text))
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+                return "लिख नहीं पाया"
+            }
+            return submitAfterType(node, cmd)
+        }
+        // Cursor-append — purana text bachta hai, naya text cursor par judta hai.
+        val insertAt = node.textSelectionStart
+            .takeIf { it >= 0 }?.coerceIn(0, existing.length) ?: existing.length
+        val combined = StringBuilder(existing).insert(insertAt, cmd.text).toString()
         val args = Bundle().apply {
             putCharSequence(
-                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, cmd.text
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined
             )
         }
         var ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         if (!ok) {
-            // Clipboard + paste fallback
+            // Clipboard + paste fallback — sirf naya text
+            // (existing field mein hai, dobara mat jodo).
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("vaanisetu", cmd.text))
             ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         }
         if (!ok) return "लिख नहीं पाया"
-        if (cmd.submitAfterType && Build.VERSION.SDK_INT >= 30) {
+        return submitAfterType(node, cmd)
+    }
+
+    /**
+     * Submit ka sachha sandesh — IME Enter sirf SDK 30+ par hota hai;
+     * usse neeche submit hota hi nahi, to "सबमिट किया ✓" kehna galat hai.
+     */
+    private fun submitAfterType(node: AccessibilityNodeInfo, cmd: VoiceCommand.TypeText): String {
+        if (!cmd.submitAfterType) return "लिख दिया ✓"
+        if (Build.VERSION.SDK_INT >= 30) {
             node.performAction(
                 AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
             )
             return "लिखकर सर्च सबमिट किया ✓"
         }
-        return "लिख दिया ✓"
+        return "लिख दिया ✓ — सबमिट इस Android पर नहीं हुआ"
     }
 
     // ---- Stage B Batch 3: Hardware & Direct Text-Editing Helpers ----
@@ -1214,6 +1360,18 @@ class VaaniAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             "टॉर्च बदल नहीं पाया"
         }
+    }
+
+    /**
+     * "डिलीट करो" (B12, M31) — field focus mein ho to aakhri shabd mitao (2d);
+     * field na ho to screen par Delete button dabao (purana vyavhaar).
+     */
+    private fun deleteLastWordOrClickDelete(): String {
+        val node = findEditableNode()
+        if (node != null && !node.isPassword) return editFocusedText(clearAll = false)
+        val match = findClickableTextNode("delete")
+        if (match.node != null && clickNode(match.node)) return "\"delete\" दबा दिया ✓"
+        return "लिखने की जगह नहीं मिली"
     }
 
     private fun editFocusedText(clearAll: Boolean): String {
