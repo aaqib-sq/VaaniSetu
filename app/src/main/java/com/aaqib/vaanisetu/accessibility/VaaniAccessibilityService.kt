@@ -17,6 +17,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -83,6 +85,26 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     /** Continuous session chal rahi hai ya nahi (toggle se band hone tak). */
     private var listeningSessionActive = false
+
+    /** 30-second Auto-Sleep Inactivity Watchdog (Voice Access style). */
+    private val inactivityStopRunnable = Runnable {
+        if (listeningSessionActive) {
+            stopListeningSession()
+        }
+    }
+
+    private fun resetInactivityTimer() {
+        if (!::mainHandler.isInitialized) return
+        mainHandler.removeCallbacks(inactivityStopRunnable)
+        if (listeningSessionActive) {
+            mainHandler.postDelayed(inactivityStopRunnable, INACTIVITY_TIMEOUT_MS)
+        }
+    }
+
+    private fun cancelInactivityTimer() {
+        if (!::mainHandler.isInitialized) return
+        mainHandler.removeCallbacks(inactivityStopRunnable)
+    }
 
     /** Lagatar kitni baar sannata (NO_MATCH / SPEECH_TIMEOUT) aaya — 3 par auto-stop. */
     private var consecutiveNoMatchCount = 0
@@ -376,6 +398,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             },
             onStatusText = { },
             onPartialText = { partial ->
+                resetInactivityTimer()
                 feedbackPillManager?.showListening(partial)
                 onServicePartialText?.invoke(partial)
             },
@@ -388,6 +411,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     scheduleContinuousRestart()
                 } else {
                     consecutiveNoMatchCount = 0
+                    resetInactivityTimer()
                     feedbackPillManager?.showMessage("सुना: '$text'")
                     handleSpokenTextInternal(text, onStepLog ?: {})
                 }
@@ -446,6 +470,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             consecutiveNoMatchCount = 0
             consecutiveRecoverErrors = 0
             lastErrorWasRecoverable = false
+            resetInactivityTimer()
             engine.startListening()
             feedbackPillManager?.showListening()
         }
@@ -478,6 +503,7 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** Continuous session poori tarah band karo — dobara restart mat karo. */
     private fun stopListeningSession() {
         listeningSessionActive = false
+        cancelInactivityTimer()
         consecutiveNoMatchCount = 0
         consecutiveRecoverErrors = 0
         try {
@@ -669,10 +695,46 @@ class VaaniAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
             "नोटिफिकेशन पैनल खोला ✓"
         }
+        VoiceCommand.OpenQuickSettings -> {
+            performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+            "क्विक सेटिंग्स खोली ✓"
+        }
         VoiceCommand.OpenRecents -> {
             performGlobalAction(GLOBAL_ACTION_RECENTS)
             "रीसेंट ऐप्स दिखाए ✓"
         }
+        VoiceCommand.VolumeUp -> adjustVolume(AudioManager.ADJUST_RAISE)
+        VoiceCommand.VolumeDown -> adjustVolume(AudioManager.ADJUST_LOWER)
+        VoiceCommand.VolumeMute -> adjustVolume(AudioManager.ADJUST_MUTE)
+        VoiceCommand.VolumeUnmute -> adjustVolume(AudioManager.ADJUST_UNMUTE)
+        VoiceCommand.TakeScreenshot -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+                "स्क्रीनशॉट लिया ✓"
+            } else {
+                "इस Android वर्जन पर स्क्रीनशॉट उपलब्ध नहीं है"
+            }
+        }
+        VoiceCommand.LockScreen -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                "स्क्रीन लॉक की ✓"
+            } else {
+                "इस Android वर्जन पर स्क्रीन लॉक उपलब्ध नहीं है"
+            }
+        }
+        is VoiceCommand.ToggleTorch -> toggleTorch(cmd.enable)
+        VoiceCommand.ClearText -> editFocusedText(clearAll = true)
+        VoiceCommand.DeleteLastWord -> editFocusedText(clearAll = false)
+        VoiceCommand.CopyText -> performFocusedClipboardAction(
+            AccessibilityNodeInfo.ACTION_COPY, "कॉपी किया ✓", "copy"
+        )
+        VoiceCommand.PasteText -> performFocusedClipboardAction(
+            AccessibilityNodeInfo.ACTION_PASTE, "पेस्ट किया ✓", "paste"
+        )
+        VoiceCommand.SelectAllText -> performFocusedClipboardAction(
+            AccessibilityNodeInfo.ACTION_SELECT, "सब चुना ✓", "select all"
+        )
         is VoiceCommand.Unknown -> {
             val alias = HindiDictionary.matchedAppAlias(cmd.raw)
             if (alias != null) "समझ नहीं आया — कोशिश करें: '$alias खोलो'"
@@ -988,17 +1050,137 @@ class VaaniAccessibilityService : AccessibilityService() {
         return "लिख दिया ✓"
     }
 
-    // ---- Scroll ----
+    // ---- Stage B Batch 3: Hardware & Direct Text-Editing Helpers ----
+
+    private fun adjustVolume(direction: Int): String {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return "ऑडियो सर्विस उपलब्ध नहीं है"
+        return try {
+            am.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                direction,
+                AudioManager.FLAG_SHOW_UI
+            )
+            when (direction) {
+                AudioManager.ADJUST_RAISE -> "आवाज़ बढ़ाई ✓"
+                AudioManager.ADJUST_LOWER -> "आवाज़ कम की ✓"
+                AudioManager.ADJUST_MUTE -> "आवाज़ म्यूट की ✓"
+                else -> "आवाज़ चालू की ✓"
+            }
+        } catch (e: Exception) {
+            "आवाज़ बदल नहीं पाया"
+        }
+    }
+
+    private fun toggleTorch(enable: Boolean): String {
+        val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: return "कैमरा/टॉर्च उपलब्ध नहीं है"
+        return try {
+            val cameraId = cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id)
+                    .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: cm.cameraIdList.firstOrNull() ?: return "टॉर्च नहीं मिली"
+            cm.setTorchMode(cameraId, enable)
+            if (enable) "टॉर्च चालू ✓" else "टॉर्च बंद ✓"
+        } catch (e: Exception) {
+            "टॉर्च बदल नहीं पाया"
+        }
+    }
+
+    private fun editFocusedText(clearAll: Boolean): String {
+        val node = findEditableNode() ?: return "लिखने की जगह नहीं मिली"
+        if (node.isPassword) return "पासवर्ड फील्ड में बदलाव नहीं करता"
+        val current = node.text?.toString().orEmpty()
+        val updated = if (clearAll || current.isEmpty()) {
+            ""
+        } else {
+            val trimmed = current.trimEnd()
+            val lastSpace = trimmed.lastIndexOf(' ')
+            if (lastSpace >= 0) trimmed.substring(0, lastSpace) else ""
+        }
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated
+            )
+        }
+        return if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+            if (clearAll) "टेक्स्ट साफ किया ✓" else "शब्द मिटाया ✓"
+        } else {
+            "मिटा नहीं पाया"
+        }
+    }
+
+    private fun performFocusedClipboardAction(
+        action: Int,
+        successMsg: String,
+        fallbackButton: String
+    ): String {
+        val node = findEditableNode()
+        if (node != null && !node.isPassword) {
+            if (action == AccessibilityNodeInfo.ACTION_SELECT) {
+                val len = node.text?.length ?: 0
+                if (len > 0) {
+                    val args = Bundle().apply {
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+                    }
+                    if (node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) {
+                        return successMsg
+                    }
+                }
+            }
+            if (node.performAction(action)) return successMsg
+        }
+        val match = findClickableTextNode(fallbackButton)
+        if (match.node != null && clickNode(match.node)) return successMsg
+        return "एक्शन नहीं हो पाया"
+    }
+
+    // ---- Scroll (node scroll + gesture swipe fallback for Reels/Shorts/Horizontal) ----
 
     private fun scroll(direction: ScrollDirection): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val target = findFirstScrollable(root) ?: return false
-        val action = if (direction == ScrollDirection.DOWN) {
-            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-        } else {
-            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val root = rootInActiveWindow
+        if (root != null && (direction == ScrollDirection.DOWN || direction == ScrollDirection.UP)) {
+            val target = findFirstScrollable(root)
+            if (target != null) {
+                val action = if (direction == ScrollDirection.DOWN) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                } else {
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                }
+                if (target.performAction(action)) return true
+            }
         }
-        return target.performAction(action)
+        return swipeScreen(direction)
+    }
+
+    private fun swipeScreen(direction: ScrollDirection): Boolean {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        if (w <= 0f || h <= 0f) return false
+        val path = Path()
+        when (direction) {
+            ScrollDirection.DOWN -> {
+                path.moveTo(w * 0.5f, h * 0.76f)
+                path.lineTo(w * 0.5f, h * 0.24f)
+            }
+            ScrollDirection.UP -> {
+                path.moveTo(w * 0.5f, h * 0.26f)
+                path.lineTo(w * 0.5f, h * 0.76f)
+            }
+            ScrollDirection.LEFT -> {
+                path.moveTo(w * 0.82f, h * 0.5f)
+                path.lineTo(w * 0.18f, h * 0.5f)
+            }
+            ScrollDirection.RIGHT -> {
+                path.moveTo(w * 0.18f, h * 0.5f)
+                path.lineTo(w * 0.82f, h * 0.5f)
+            }
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 260)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
     }
 
     private fun findFirstScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -1041,6 +1223,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         private var instance: VaaniAccessibilityService? = null
 
         private const val NOTIFICATION_ID = 1001
+        private const val INACTIVITY_TIMEOUT_MS = 30_000L
         private const val NOTIFICATION_CHANNEL_ID = "vaanisetu_ready"
 
         /** Notification tap se mic toggle — broadcast action (koi Activity nahi khulti). */

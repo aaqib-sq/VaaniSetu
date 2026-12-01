@@ -32,16 +32,43 @@ sealed class VoiceCommand {
     /** System action — notification panel kholo (Notes app nahi). */
     object OpenNotifications : VoiceCommand()
 
+    /** System action — Quick Settings panel kholo. */
+    object OpenQuickSettings : VoiceCommand()
+
     /** System action — recents (pichle apps) dikhao. */
     object OpenRecents : VoiceCommand()
 
     /**
      * CloseCurrentApp — "बंद करो" / "ऐप बंद करो" / "बाहर आओ".
-     * Android suraksha ke kaaran bina root third-party app force-kill
-     * nahi hoti, isliye GLOBAL_ACTION_HOME se app se bahar aana
-     * sabse saaf aur surakshit tareeka hai.
+     * GLOBAL_ACTION_HOME se app se bahar aana sabse saaf aur surakshit tareeka hai.
      */
     object CloseCurrentApp : VoiceCommand()
+
+    // ---- Stage B Batch 3: System & Text-Editing Commands ----
+
+    object VolumeUp : VoiceCommand()
+
+    object VolumeDown : VoiceCommand()
+
+    object VolumeMute : VoiceCommand()
+
+    object VolumeUnmute : VoiceCommand()
+
+    object TakeScreenshot : VoiceCommand()
+
+    object LockScreen : VoiceCommand()
+
+    data class ToggleTorch(val enable: Boolean) : VoiceCommand()
+
+    object ClearText : VoiceCommand()
+
+    object DeleteLastWord : VoiceCommand()
+
+    object CopyText : VoiceCommand()
+
+    object PasteText : VoiceCommand()
+
+    object SelectAllText : VoiceCommand()
 
     data class Unknown(val raw: String) : VoiceCommand()
 
@@ -51,10 +78,11 @@ sealed class VoiceCommand {
         is ClickNumber -> if (isLast) "आखिरी नंबर दबाओ" else "नंबर $number दबाओ"
         is ClickByText -> "\"$text\" दबाओ"
         is TypeText -> if (submitAfterType) "लिखकर सर्च करो: $text" else "लिखो: $text"
-        is Scroll -> if (direction == ScrollDirection.DOWN) {
-            "नीचे स्क्रॉल करो"
-        } else {
-            "ऊपर स्क्रॉल करो"
+        is Scroll -> when (direction) {
+            ScrollDirection.DOWN -> "नीचे स्क्रॉल करो"
+            ScrollDirection.UP -> "ऊपर स्क्रॉल करो"
+            ScrollDirection.LEFT -> "बाएं स्क्रॉल करो"
+            ScrollDirection.RIGHT -> "दाएं स्क्रॉल करो"
         }
         ShowNumbers -> "नंबर दिखाओ"
         HideNumbers -> "नंबर छिपाओ"
@@ -62,13 +90,28 @@ sealed class VoiceCommand {
         GoHome -> "होम पर जाओ"
         StopListening -> "सुनना बंद करो"
         OpenNotifications -> "नोटिफिकेशन पैनल खोलो"
+        OpenQuickSettings -> "क्विक सेटिंग्स खोलो"
         OpenRecents -> "रीसेंट ऐप्स दिखाओ"
         CloseCurrentApp -> "ऐप बंद करो (होम पर जाओ)"
+        VolumeUp -> "आवाज़ बढ़ाओ"
+        VolumeDown -> "आवाज़ कम करो"
+        VolumeMute -> "आवाज़ म्यूट करो"
+        VolumeUnmute -> "आवाज़ चालू करो"
+        TakeScreenshot -> "स्क्रीनशॉट लो"
+        LockScreen -> "स्क्रीन लॉक करो"
+        is ToggleTorch -> if (enable) "टॉर्च जलाओ" else "टॉर्च बंद करो"
+        ClearText -> "सब मिटाओ"
+        DeleteLastWord -> "मिटाओ (Backspace)"
+        CopyText -> "कॉपी करो"
+        PasteText -> "पेस्ट करो"
+        SelectAllText -> "सब चुनो"
         is Unknown -> "समझ नहीं आया: $raw"
     }
 }
 
 enum class ScrollDirection {
     UP,
-    DOWN
+    DOWN,
+    LEFT,
+    RIGHT
 }

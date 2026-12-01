@@ -232,14 +232,20 @@ object HindiCommandParser {
             }
         }
 
-        // 2c. System commands — OpenApp SE PEHLE (warna "नोटिफिकेशन"
-        // galti se Notes app khol deta).
+        // 2c. System & Hardware Commands — OpenApp aur ClickByText SE PEHLE
         if (lower in setOf(
                 "नोटिफिकेशन खोलो", "नोटिफिकेशन दिखाओ", "नोटिफिकेशन पैनल",
-                "show notifications", "open notifications"
+                "नोटिफिकेशन", "सूचना दिखाओ", "show notifications", "open notifications"
             )
         ) {
             return VoiceCommand.OpenNotifications
+        }
+        if (lower in setOf(
+                "क्विक सेटिंग्स", "क्विक सेटिंग्स खोलो", "कंट्रोल सेंटर",
+                "quick settings", "open quick settings"
+            )
+        ) {
+            return VoiceCommand.OpenQuickSettings
         }
         if (lower in setOf(
                 "रीसेंट ऐप्स", "रीसेंट ऐप", "रिसेंट ऐप्स", "रिसेंट ऐप",
@@ -249,21 +255,131 @@ object HindiCommandParser {
         ) {
             return VoiceCommand.OpenRecents
         }
+        if (lower in setOf(
+                "स्क्रीनशॉट लो", "स्क्रीनशॉट खींचो", "स्क्रीनशॉट", "स्क्रीन कैप्चर",
+                "screenshot lo", "screenshot", "take screenshot"
+            )
+        ) {
+            return VoiceCommand.TakeScreenshot
+        }
+        if (lower in setOf(
+                "स्क्रीन लॉक करो", "फोन लॉक करो", "लॉक स्क्रीन", "स्क्रीन बंद करो",
+                "lock screen", "lock phone", "screen lock karo"
+            )
+        ) {
+            return VoiceCommand.LockScreen
+        }
+        if (lower in setOf(
+                "टॉर्च जलाओ", "टॉर्च चालू करो", "टॉर्च ऑन करो", "टॉर्च ऑन",
+                "फ्लैशलाइट जलाओ", "फ्लैशलाइट चालू करो", "लाइट जलाओ",
+                "torch jalao", "torch chalu karo", "torch on", "flashlight on", "turn on flashlight"
+            )
+        ) {
+            return VoiceCommand.ToggleTorch(true)
+        }
+        if (lower in setOf(
+                "टॉर्च बंद करो", "टॉर्च बुझाओ", "टॉर्च ऑफ करो", "टॉर्च ऑफ",
+                "फ्लैशलाइट बंद करो", "फ्लैशलाइट ऑफ",
+                "torch band karo", "torch off", "flashlight off", "turn off flashlight"
+            )
+        ) {
+            return VoiceCommand.ToggleTorch(false)
+        }
+        if (lower in setOf(
+                "आवाज़ बढ़ाओ", "आवाज बढ़ाओ", "वॉल्यूम बढ़ाओ", "आवाज़ तेज़ करो",
+                "आवाज तेज करो", "वॉल्यूम अप", "awaz badhao", "awaaz badhao",
+                "volume badhao", "volume up", "louder"
+            )
+        ) {
+            return VoiceCommand.VolumeUp
+        }
+        if (lower in setOf(
+                "आवाज़ कम करो", "आवाज कम करो", "वॉल्यूम कम करो", "आवाज़ धीमी करो",
+                "आवाज धीरे करो", "वॉल्यूम डाउन", "awaz kam karo", "awaaz kam karo",
+                "volume kam karo", "volume down"
+            )
+        ) {
+            return VoiceCommand.VolumeDown
+        }
+        if (lower in setOf(
+                "आवाज़ बंद करो", "आवाज बंद करो", "म्यूट करो", "साइलेंट करो",
+                "फोन म्यूट करो", "awaz band karo", "mute karo", "volume mute"
+            )
+        ) {
+            return VoiceCommand.VolumeMute
+        }
+        if (lower in setOf(
+                "आवाज़ चालू करो", "आवाज चालू करो", "अनम्यूट करो", "आवाज़ खोलो",
+                "awaz chalu karo", "unmute karo", "volume unmute"
+            )
+        ) {
+            return VoiceCommand.VolumeUnmute
+        }
 
-        // 3. Scroll up / down — bolchaal ke roop (sakht set).
+        // 2d. Direct Text-Editing Commands (focused input field actions)
+        if (lower in setOf(
+                "सब मिटाओ", "सारा मिटाओ", "पूरा मिटाओ", "टेक्स्ट साफ करो",
+                "सब साफ करो", "sab mitao", "sara mitao", "clear text", "clear all text"
+            )
+        ) {
+            return VoiceCommand.ClearText
+        }
+        if (lower in setOf(
+                "मिटाओ", "एक शब्द मिटाओ", "पीछे मिटाओ", "बैकस्पेस",
+                "mitao", "backspace", "delete word", "delete last word"
+            )
+        ) {
+            return VoiceCommand.DeleteLastWord
+        }
+        if (lower in setOf(
+                "कॉपी करो", "टेक्स्ट कॉपी करो", "नकल करो", "copy karo", "copy text"
+            )
+        ) {
+            return VoiceCommand.CopyText
+        }
+        if (lower in setOf(
+                "पेस्ट करो", "चिपकाओ", "यहाँ पेस्ट करो", "paste karo", "paste text", "chipkao"
+            )
+        ) {
+            return VoiceCommand.PasteText
+        }
+        if (lower in setOf(
+                "सब चुनो", "सारा चुनो", "ऑल सिलेक्ट करो", "sab chuno", "select all", "select all text"
+            )
+        ) {
+            return VoiceCommand.SelectAllText
+        }
+
+        // 3. Scroll up / down / left / right + Reels/Shorts swipe phrases
         if (lower in setOf(
                 "नीचे जाओ", "नीचे स्क्रॉल", "नीचे खिसकाओ", "थोड़ा नीचे",
-                "स्क्रॉल डाउन", "scroll down", "neeche jao", "neeche khiskao"
+                "स्क्रॉल डाउन", "अगली रील", "अगला शॉर्ट", "आगे स्वाइप करो",
+                "scroll down", "neeche jao", "neeche khiskao", "next reel", "next short"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.DOWN)
         }
         if (lower in setOf(
                 "ऊपर जाओ", "ऊपर स्क्रॉल", "ऊपर खिसकाओ", "थोड़ा ऊपर",
-                "स्क्रॉल अप", "scroll up", "upar jao", "upar khiskao"
+                "स्क्रॉल अप", "पिछली रील", "पिछला शॉर्ट",
+                "scroll up", "upar jao", "upar khiskao", "previous reel", "previous short"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.UP)
+        }
+        if (lower in setOf(
+                "बाएं जाओ", "बाएं खिसकाओ", "बाएं स्वाइप करो", "लेफ्ट स्वाइप",
+                "swipe left", "bayen jao", "left swipe"
+            )
+        ) {
+            return VoiceCommand.Scroll(ScrollDirection.LEFT)
+        }
+        if (lower in setOf(
+                "दाएं जाओ", "दाएं खिसकाओ", "दाएं स्वाइप करो", "राइट स्वाइप",
+                "swipe right", "dayen jao", "right swipe"
+            )
+        ) {
+            return VoiceCommand.Scroll(ScrollDirection.RIGHT)
         }
 
         // 4. Search-submit: "X लिखकर / लिख के सर्च करो" / "सर्च करो X"
