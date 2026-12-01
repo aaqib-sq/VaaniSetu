@@ -1,5 +1,7 @@
 package com.aaqib.vaanisetu.parser
 
+import com.aaqib.vaanisetu.accessibility.VaaniAccessibilityService
+
 /**
  * Hindi (Devanagari) + Roman Hinglish voice command parser — root-word wala.
  *
@@ -126,7 +128,7 @@ object HindiCommandParser {
             .containsMatchIn(text)
     }
 
-    /** "खोल दो" / "दबा दो" / "लिख दो" ko unke root roop mein lao. */
+    /** "खोल दो" / "दबा दो" / "लिख दो" / "बंद कर दो" ko unke root roop mein lao. */
     private fun normalizeDoSuffix(text: String): String {
         var result = text
         result = result.replace(
@@ -134,6 +136,12 @@ object HindiCommandParser {
         )
         result = result.replace(
             Regex("(?i)(?<![\\p{L}])(khol|daba|likh)\\s+do(?![\\p{L}])"), "$1"
+        )
+        result = result.replace(
+            Regex("(?<![\\p{L}])बंद\\s+कर\\s+दो(?![\\p{L}])"), "बंद करो"
+        )
+        result = result.replace(
+            Regex("(?i)(?<![\\p{L}])band\\s+kar\\s+do(?![\\p{L}])"), "band karo"
         )
         return result
     }
@@ -189,30 +197,38 @@ object HindiCommandParser {
         // Akela "बंद करो" / "band karo" kabhi Home nahi — bolchaal mein
         // galti se koi app band na ho. Home sirf in saaf wakyansh se:
         if (lower in setOf(
-                "ऐप बंद करो", "एप बंद करो", "बाहर आओ", "होम जाओ",
-                "close app", "exit", "go home"
+                "ऐप बंद करो", "एप बंद करो", "इसे बंद करो", "इसको बंद करो",
+                "यह ऐप बंद करो", "इस ऐप को बंद करो", "बाहर आओ", "बाहर निकलो",
+                "होम जाओ", "close app", "close this app", "exit", "exit app",
+                "go home", "app band karo", "ise band karo", "isko band karo"
             )
         ) {
             return VoiceCommand.CloseCurrentApp
         }
 
-        // 2b2. "<ऐप> बंद करो" — "बंद करो" / "band karo" / "close" se
-        // pehle app ka naam mile to seedha Home (CloseCurrentApp),
-        // "close" button dabana nahi. ("बंद" buttonSynonyms mein "close"
-        // hai — wahi purana bug tha.) Akela "बंद करो" / "close" yahan
-        // nahi aata — before khaali hota hai.
-        if (lower.endsWith("बंद करो") || lower.endsWith("band karo") ||
-            lower.endsWith("close")
-        ) {
-            val before = lower
-                .removeSuffix("बंद करो")
-                .removeSuffix("band karo")
-                .removeSuffix("close")
+        // 2b2. "<ऐप> बंद करो / बंद कर दो / close" — dictionary YA phone mein
+        // installed kisi bhi launcher app (jaise Pinterest) ka naam mile to
+        // seedha Home (CloseCurrentApp), "close" button dabana nahi.
+        val closeSuffixes = listOf(
+            "बंद करो", "बंद कर दो", "को बंद करो", "को बंद कर दो",
+            "band karo", "band kar do", "ko band karo", "ko band kar do",
+            "close karo", "close kar do", "close"
+        )
+        val matchedSuffix = closeSuffixes.firstOrNull { lower.endsWith(it) }
+        if (matchedSuffix != null) {
+            val before = lower.removeSuffix(matchedSuffix)
+                .removeSuffix(" को")
+                .removeSuffix(" ko")
+                .removeSuffix(" ऐप")
+                .removeSuffix(" एप")
+                .removeSuffix(" app")
                 .trim()
-            if (before.isNotEmpty() &&
-                HindiDictionary.resolveAppName(before, allowContains = true) != null
-            ) {
-                return VoiceCommand.CloseCurrentApp
+            if (before.isNotEmpty()) {
+                val inDict = HindiDictionary.resolveAppName(before, allowContains = true) != null
+                val inInstalled = VaaniAccessibilityService.isInstalledApp(before)
+                if (inDict || inInstalled) {
+                    return VoiceCommand.CloseCurrentApp
+                }
             }
         }
 

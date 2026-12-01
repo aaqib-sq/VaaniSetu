@@ -115,7 +115,8 @@ object HindiDictionary {
         "wynk" to listOf("विंक"),
         "koo" to listOf("कू"),
         "sheets" to listOf("शीट्स", "गूगल शीट्स"),
-        "photos" to listOf("गूगल फोटो", "google photos")
+        "photos" to listOf("गूगल फोटो", "google photos"),
+        "pinterest" to listOf("पिंटरेस्ट", "पिंटरेस्ट ऐप", "पिनटेरेस्ट", "पिन्टरेस्ट", "pinterest app")
     )
 
     private fun containsWord(text: String, word: String): Boolean {

@@ -680,21 +680,27 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    // ---- OpenApp (dictionary + exact + phonetic fallback) ----
+    // ---- OpenApp + Installed App Lookup (dictionary + exact + phonetic fallback) ----
 
-    private fun openApp(rawName: String): Boolean {
+    private fun findInstalledAppPackage(rawName: String): String? {
         val spoken = rawName.trim().lowercase()
+        if (spoken.isEmpty()) return null
         val query = HindiDictionary.resolveAppName(spoken) ?: spoken
         val compactQuery = query.replace(" ", "")
+        if (compactQuery.length < 2) return null
 
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.queryIntentActivities(
-                launcherIntent, PackageManager.ResolveInfoFlags.of(0)
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            packageManager.queryIntentActivities(launcherIntent, 0)
+        val apps = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.queryIntentActivities(
+                    launcherIntent, PackageManager.ResolveInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.queryIntentActivities(launcherIntent, 0)
+            }
+        } catch (e: Exception) {
+            emptyList()
         }
 
         var bestPackage: String? = null
@@ -704,9 +710,9 @@ class VaaniAccessibilityService : AccessibilityService() {
             val pkg = info.activityInfo.packageName.lowercase()
             val score = when {
                 label == query -> 100
-                label.contains(query) -> 80
+                label.contains(query) && query.length >= 3 -> 80
                 query.contains(label) && label.length >= 3 -> 70
-                pkg.contains(compactQuery) -> 60
+                pkg.contains(compactQuery) && compactQuery.length >= 3 -> 60
                 else -> -1
             }
             if (score > bestScore) {
@@ -715,7 +721,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         if (bestPackage == null) {
-            // Phonetic fallback — cross-script: "कैलकुलेटर" ↔ "Calculator"
+            // Phonetic fallback — cross-script: "पिंटरेस्ट" ↔ "Pinterest", "कैलकुलेटर" ↔ "Calculator"
             var bestSim = 0.72
             for (info in apps) {
                 val label = info.loadLabel(packageManager).toString()
@@ -726,7 +732,11 @@ class VaaniAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        val pkg = bestPackage ?: return false
+        return bestPackage
+    }
+
+    private fun openApp(rawName: String): Boolean {
+        val pkg = findInstalledAppPackage(rawName) ?: return false
         val launchIntent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
@@ -1130,6 +1140,16 @@ class VaaniAccessibilityService : AccessibilityService() {
                 return
             }
             service.handleSpokenTextInternal(text, onStep)
+        }
+
+        /**
+         * Check if spoken name matches any installed launcher app on the phone
+         * (exact, substring, package name, or cross-script phonetic >= 0.72).
+         * Used by HindiCommandParser for "<app> बंद करो / बंद कर दो".
+         */
+        fun isInstalledApp(rawName: String): Boolean {
+            val service = instance ?: return false
+            return service.findInstalledAppPackage(rawName) != null
         }
 
         /** Pehle se parse ki hui chain chalao (jaise macro test). */
