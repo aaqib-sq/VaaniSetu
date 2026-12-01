@@ -111,9 +111,15 @@ class MainActivity : AppCompatActivity() {
         checkPermissionGate()
     }
 
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Optional torch/camera permission */ }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* Optional shortcut notification */ }
+    ) {
+        requestCameraPermissionIfNeeded()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -222,7 +228,18 @@ class MainActivity : AppCompatActivity() {
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
             }
+        }
+        requestCameraPermissionIfNeeded()
+    }
+
+    private fun requestCameraPermissionIfNeeded() {
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.CAMERA
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -348,15 +365,24 @@ class MainActivity : AppCompatActivity() {
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(Color.parseColor("#8A94A6"))
             gravity = if (showLogo) Gravity.CENTER else Gravity.START
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val msgScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(tvMsg)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                0,
+                1f
             ).apply {
                 topMargin = dp(10)
-                bottomMargin = dp(20)
+                bottomMargin = dp(18)
             }
         }
-        card.addView(tvMsg)
+        card.addView(msgScroll)
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -581,13 +607,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHelpDialog() {
-        val msg = "• \"यूट्यूब खोलो\" — Open app\n" +
-            "• \"नंबर दिखाओ\" — Show tap numbers\n" +
-            "• \"नीचे जाओ\" — Scroll down\n" +
-            "• \"नोटिफिकेशन दिखाओ\" — Notifications\n" +
-            "• \"रीसेंट ऐप्स\" — Recent apps\n" +
-            "• \"यूट्यूब बंद करो\" — Close app / Home\n" +
-            "• \"सुनना बंद करो\" — Stop listening"
+        val msg = "1. Apps & Navigation (146+ Apps)\n" +
+            "• \"यूट्यूब खोलो\" / \"Pinterest खोलो\"\n" +
+            "• \"यूट्यूब बंद करो\" / \"इसे बंद करो\"\n" +
+            "• \"वापस जाओ\" / \"होम पर जाओ\" / \"रीसेंट ऐप्स\"\n\n" +
+            "2. Screen, Reels & Tap Numbers\n" +
+            "• \"नंबर दिखाओ\" -> \"नंबर 3 दबाओ\" / \"पहला दबाओ\"\n" +
+            "• \"नीचे जाओ\" / \"ऊपर जाओ\" / \"बाएं स्वाइप करो\"\n" +
+            "• \"अगली रील\" / \"अगला शॉर्ट\" / \"पिछली रील\"\n\n" +
+            "3. App Buttons & Social\n" +
+            "• \"लाइक करो\" / \"शेयर करो\" / \"सेव करो\" / \"कमेंट दिखाओ\"\n" +
+            "• \"स्किप ऐड\" / \"फुल स्क्रीन\" / \"फोटो खींचो\"\n" +
+            "• \"कार्ट में डालो\" / \"अभी खरीदो\" / \"क्यूआर स्कैन\"\n\n" +
+            "4. Typing & Text Editing\n" +
+            "• \"सर्च करो नात शरीफ\" / \"लिखो सलाम\"\n" +
+            "• \"मिटाओ\" (1 word) / \"सब मिटाओ\" (clear all)\n" +
+            "• \"सब चुनो\" / \"कॉपी करो\" / \"पेस्ट करो\"\n\n" +
+            "5. System & Hardware Controls\n" +
+            "• \"आवाज़ बढ़ाओ\" / \"आवाज़ कम करो\" / \"म्यूट करो\"\n" +
+            "• \"टॉर्च जलाओ\" / \"टॉर्च बंद करो\"\n" +
+            "• \"स्क्रीनशॉट लो\" / \"स्क्रीन लॉक करो\"\n" +
+            "• \"नोटिफिकेशन दिखाओ\" / \"क्विक सेटिंग्स खोलो\"\n" +
+            "• \"सुनना बंद करो\" (or auto-sleeps after 30s silence)"
         showAmoledActionDialog(
             title = UiLanguage.t(this, "helpTitle"),
             message = msg,
