@@ -29,6 +29,9 @@ jobs:
         env:
           VAANISETU_KEYSTORE_BASE64: ${{ secrets.VAANISETU_KEYSTORE_BASE64 }}
 
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
         env:
