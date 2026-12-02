@@ -29,6 +29,12 @@ sealed class VoiceCommand {
     /** StopListening — "सुनना बंद करो" / "माइक बंद करो" / "stop listening". */
     object StopListening : VoiceCommand()
 
+    /** CancelAction — highest-priority abort for pending confirmation or running macro. */
+    object CancelAction : VoiceCommand()
+
+    /** ConfirmAction — explicit confirmation ("पक्का करो" / "कन्फर्म करो") when pending. */
+    object ConfirmAction : VoiceCommand()
+
     /** System action — notification panel kholo (Notes app nahi). */
     object OpenNotifications : VoiceCommand()
 
@@ -103,6 +109,8 @@ sealed class VoiceCommand {
         NavigateBack -> "वापस जाओ"
         GoHome -> "होम पर जाओ"
         StopListening -> "सुनना बंद करो"
+        CancelAction -> "रद्द करो"
+        ConfirmAction -> "पक्का करो"
         OpenNotifications -> "नोटिफिकेशन पैनल खोलो"
         OpenQuickSettings -> "क्विक सेटिंग्स खोलो"
         OpenRecents -> "रीसेंट ऐप्स दिखाओ"

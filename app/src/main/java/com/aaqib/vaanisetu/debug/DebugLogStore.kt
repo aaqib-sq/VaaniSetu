@@ -5,6 +5,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 data class DebugLogEntry(
     val timestampMs: Long,
@@ -16,7 +17,8 @@ data class DebugLogEntry(
     val status: String,
     val detail: String,
     val isPasswordRedacted: Boolean = false,
-    val musicActive: Boolean = false
+    val musicActive: Boolean = false,
+    val recognizerInfo: String = ""
 )
 
 /**
@@ -33,14 +35,17 @@ object DebugLogStore {
 
     private val entries = ArrayList<DebugLogEntry>()
     private var logFile: File? = null
+    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     @Synchronized
     fun init(context: Context) {
         if (logFile != null) return
         val file = File(context.applicationContext.filesDir, FILE_NAME)
         logFile = file
-        if (file.exists()) {
-            loadFromFileLocked(file)
+        ioExecutor.execute {
+            if (file.exists()) {
+                loadFromFileAsync(file)
+            }
         }
     }
 
@@ -55,6 +60,7 @@ object DebugLogStore {
         detail: String,
         isPasswordFocused: Boolean = false,
         musicActive: Boolean = false,
+        recognizerInfo: String = "",
         timestampMs: Long = System.currentTimeMillis()
     ) {
         val safeRaw = if (isPasswordFocused) REDACTED_TEXT else rawTop
@@ -72,7 +78,8 @@ object DebugLogStore {
             status = status,
             detail = detail,
             isPasswordRedacted = isPasswordFocused,
-            musicActive = musicActive
+            musicActive = musicActive,
+            recognizerInfo = recognizerInfo
         )
         entries.add(entry)
         while (entries.size > MAX_ENTRIES) {
@@ -90,9 +97,12 @@ object DebugLogStore {
     @Synchronized
     fun clear() {
         entries.clear()
-        try {
-            logFile?.let { if (it.exists()) it.writeText("", Charsets.UTF_8) }
-        } catch (_: Exception) {
+        val file = logFile ?: return
+        ioExecutor.execute {
+            try {
+                if (file.exists()) file.writeText("", Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -138,6 +148,7 @@ object DebugLogStore {
                 .append(" | norm=").append(e.normalized)
                 .append(" | cmd=").append(e.parsedCommand)
                 .append(" | music=").append(e.musicActive)
+                .append(if (e.recognizerInfo.isNotBlank()) " | rec=" + e.recognizerInfo else "")
                 .append(" | detail=").append(e.detail)
                 .append("\n")
         }
@@ -152,34 +163,38 @@ object DebugLogStore {
 
     private fun saveToFileLocked() {
         val file = logFile ?: return
-        try {
-            val sb = StringBuilder()
-            for (e in entries) {
-                sb.append(e.timestampMs).append('\t')
-                    .append(escapeField(e.audioMode)).append('\t')
-                    .append(escapeField(e.rawTop)).append('\t')
-                    .append(escapeField(e.nBest.joinToString("||"))).append('\t')
-                    .append(escapeField(e.normalized)).append('\t')
-                    .append(escapeField(e.parsedCommand)).append('\t')
-                    .append(escapeField(e.status)).append('\t')
-                    .append(escapeField(e.detail)).append('\t')
-                    .append(if (e.isPasswordRedacted) "1" else "0").append('\t')
-                    .append(if (e.musicActive) "1" else "0")
-                    .append('\n')
+        val snap = entries.toList()
+        ioExecutor.execute {
+            try {
+                val sb = StringBuilder()
+                for (e in snap) {
+                    sb.append(e.timestampMs).append('\t')
+                        .append(escapeField(e.audioMode)).append('\t')
+                        .append(escapeField(e.rawTop)).append('\t')
+                        .append(escapeField(e.nBest.joinToString("||"))).append('\t')
+                        .append(escapeField(e.normalized)).append('\t')
+                        .append(escapeField(e.parsedCommand)).append('\t')
+                        .append(escapeField(e.status)).append('\t')
+                        .append(escapeField(e.detail)).append('\t')
+                        .append(if (e.isPasswordRedacted) "1" else "0").append('\t')
+                        .append(if (e.musicActive) "1" else "0")
+                        .append('\n')
+                }
+                file.writeText(sb.toString(), Charsets.UTF_8)
+            } catch (_: Exception) {
             }
-            file.writeText(sb.toString(), Charsets.UTF_8)
-        } catch (_: Exception) {
         }
     }
 
-    private fun loadFromFileLocked(file: File) {
+    private fun loadFromFileAsync(file: File) {
+        val loaded = ArrayList<DebugLogEntry>()
         try {
             val lines = file.readLines(Charsets.UTF_8)
             for (line in lines.takeLast(MAX_ENTRIES)) {
                 val cols = line.split('\t')
                 if (cols.size < 9) continue
                 val ts = cols[0].toLongOrNull() ?: continue
-                entries.add(
+                loaded.add(
                     DebugLogEntry(
                         timestampMs = ts,
                         audioMode = cols[1],
@@ -193,6 +208,11 @@ object DebugLogStore {
                         musicActive = cols.getOrNull(9) == "1"
                     )
                 )
+            }
+            synchronized(this) {
+                if (entries.isEmpty()) {
+                    entries.addAll(loaded.takeLast(MAX_ENTRIES))
+                }
             }
         } catch (_: Exception) {
         }

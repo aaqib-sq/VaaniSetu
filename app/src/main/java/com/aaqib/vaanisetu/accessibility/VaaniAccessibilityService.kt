@@ -175,6 +175,22 @@ class VaaniAccessibilityService : AccessibilityService() {
     private var screenReceiverRegistered = false
     private var modeChangedListener: AudioManager.OnModeChangedListener? = null
 
+    private data class PendingConfirmation(
+        val node: AccessibilityNodeInfo,
+        val label: String,
+        val packageName: String,
+        val expiresAtMs: Long
+    )
+
+    private var pendingConfirmation: PendingConfirmation? = null
+    private var chainCancelled = false
+    private val pendingTimeoutRunnable = Runnable {
+        if (pendingConfirmation != null) {
+            pendingConfirmation = null
+            feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         mainHandler = Handler(Looper.getMainLooper())
@@ -226,6 +242,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         feedbackPillManager = null
         listeningSessionActive = false
+        pendingConfirmation = null
+        chainCancelled = true
         if (::mainHandler.isInitialized) {
             mainHandler.removeCallbacksAndMessages(null)
         }
@@ -379,7 +397,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                     parsedCommand = "CallGuard",
                     status = "IGNORED",
                     detail = "Call/Ringtone detected (mode=$mode) — stopped listening",
-                    musicActive = isAudioMusicActive()
+                    musicActive = isAudioMusicActive(),
+                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
                 )
                 stopListeningSession()
             }
@@ -513,6 +532,94 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     // ---- Spoken text entry point (MainActivity + floating bubble, dono) ----
 
+    private fun captureScreenSnapshot(): ScreenSafetySnapshot {
+        val root = try { rootInActiveWindow } catch (_: Exception) { null }
+        val pkg = root?.packageName?.toString().orEmpty()
+        if (root == null) {
+            return ScreenSafetySnapshot(pkg, isPasswordInputFocused(), emptyList(), 0, false)
+        }
+        var hasPwd = isPasswordInputFocused()
+        var visibleCount = 0
+        val texts = ArrayList<String>(40)
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val n = stack.removeLast()
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { stack.add(it) }
+            }
+            if (n.isVisibleToUser) {
+                visibleCount++
+                if (n.isPassword) hasPwd = true
+                if (texts.size < 60) {
+                    val lbl = nodeLabel(n)
+                    if (lbl.isNotEmpty()) texts.add(lbl)
+                }
+            }
+        }
+        val isLauncher = pkg.contains("launcher", ignoreCase = true)
+        return ScreenSafetySnapshot(pkg, hasPwd, texts, visibleCount, isLauncher)
+    }
+
+    private fun handleCancelNow(onStep: (String) -> Unit, rawText: String, nBest: List<String>, audioMode: String) {
+        chainCancelled = true
+        pendingConfirmation = null
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingTimeoutRunnable)
+        }
+        DebugLogStore.record(
+            audioMode = audioMode,
+            rawTop = rawText,
+            nBest = nBest,
+            normalized = "रद्द करो",
+            parsedCommand = "CancelAction",
+            status = "SUCCESS",
+            detail = "रद्द किया ✓",
+            musicActive = isAudioMusicActive(),
+            recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
+        )
+        postStep(onStep, "रद्द किया ✓")
+        feedbackPillManager?.showMessage("रद्द किया ✓")
+        scheduleContinuousRestart()
+    }
+
+    private fun handleConfirmNow(onStep: (String) -> Unit, rawText: String, nBest: List<String>, audioMode: String) {
+        val pending = pendingConfirmation
+        pendingConfirmation = null
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingTimeoutRunnable)
+        }
+        if (pending == null || SystemClock.uptimeMillis() > pending.expiresAtMs) {
+            postStep(onStep, "पुष्टि का समय खत्म हो गया — रद्द किया")
+            feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
+            scheduleContinuousRestart()
+            return
+        }
+        val curPkg = currentForegroundPackage().orEmpty()
+        if (pending.packageName.isNotEmpty() && curPkg != pending.packageName) {
+            postStep(onStep, "स्क्रीन बदल गई — रद्द किया")
+            feedbackPillManager?.showMessage("स्क्रीन बदल गई — रद्द किया")
+            scheduleContinuousRestart()
+            return
+        }
+        val ok = clickNode(pending.node)
+        val msg = if (ok) "\"${pending.label}\" दबा दिया ✓" else "\"${pending.label}\" नहीं मिला"
+        DebugLogStore.record(
+            audioMode = audioMode,
+            rawTop = rawText,
+            nBest = nBest,
+            normalized = "पक्का करो",
+            parsedCommand = "ConfirmAction(${pending.label})",
+            status = if (ok) "SUCCESS" else "FAILED",
+            detail = msg,
+            musicActive = isAudioMusicActive(),
+            recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
+        )
+        postStep(onStep, msg)
+        feedbackPillManager?.showMessage(msg)
+        scheduleContinuousRestart()
+    }
+
     private fun isPasswordInputFocused(): Boolean {
         return try {
             rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
@@ -556,9 +663,41 @@ class VaaniAccessibilityService : AccessibilityService() {
         // B10 (M31): StopListening macro se PEHLE — system phrase hamesha jeete.
         // Sirf tab jab chain ka PEHLA step hi stop ho ("यूट्यूब खोलो और सुनना
         // बंद करो" mein pehla step YouTube chalna chahiye, isliye firstOrNull).
-        val parseRes = HindiCommandParser.parseChainWithNorm(text)
+        val hasPending = pendingConfirmation != null &&
+            SystemClock.uptimeMillis() <= (pendingConfirmation?.expiresAtMs ?: 0L)
+        val parseRes = HindiCommandParser.parseChainWithNorm(text, hasPendingConfirmation = hasPending)
         val parsed = parseRes.commands
         val normLine = parseRes.normalizedText
+        if (parsed.firstOrNull() is VoiceCommand.CancelAction) {
+            handleCancelNow(onStep, text, nBest, audioMode)
+            return
+        }
+        if (parsed.firstOrNull() is VoiceCommand.ConfirmAction) {
+            handleConfirmNow(onStep, text, nBest, audioMode)
+            return
+        }
+        val snap = captureScreenSnapshot()
+        if (ScreenSafetyPolicy.isSensitiveScreen(snap)) {
+            val firstCmd = parsed.firstOrNull()
+            if (firstCmd == null || !ScreenSafetyPolicy.isSafeSystemCommand(firstCmd)) {
+                DebugLogStore.record(
+                    audioMode = audioMode,
+                    rawTop = "",
+                    nBest = emptyList(),
+                    normalized = "",
+                    parsedCommand = "SensitiveScreenBlock",
+                    status = "IGNORED",
+                    detail = "सुरक्षा के लिए संवेदनशील स्क्रीन पर कमांड बंद हैं",
+                    isPasswordFocused = true,
+                    musicActive = isAudioMusicActive(),
+                    recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
+                )
+                postStep(onStep, "सुरक्षा के लिए संवेदनशील स्क्रीन पर कमांड बंद हैं")
+                feedbackPillManager?.showMessage("संवेदनशील स्क्रीन — कमांड बंद")
+                scheduleContinuousRestart()
+                return
+            }
+        }
         if (parsed.firstOrNull() is VoiceCommand.StopListening) {
             DebugLogStore.record(
                 audioMode = audioMode,
@@ -651,7 +790,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 }
                 val eng = speechEngine
                 val errMode = if (eng?.lastErrorWasSegmented == true) "Pipe" else "SingleShot"
-                val diagDetail = "$errorMsg (seg=${eng?.lastErrorWasSegmented}, gotSeg=${eng?.lastErrorGotSegment}, retry=${eng?.lastErrorRetryCount})"
+                val diagDetail = "$errorMsg (seg=${eng?.lastErrorWasSegmented}, gotSeg=${eng?.lastErrorGotSegment}, retry=${eng?.lastErrorRetryCount}, ops=[${eng?.recentOpsSummary()}])"
                 DebugLogStore.record(
                     audioMode = errMode,
                     rawTop = "",
@@ -661,7 +800,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                     status = "FAILED",
                     detail = diagDetail,
                     isPasswordFocused = isPasswordInputFocused(),
-                    musicActive = isAudioMusicActive()
+                    musicActive = isAudioMusicActive(),
+                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
                 )
                 feedbackPillManager?.showMessage(errorMsg)
                 scheduleContinuousRestart()
@@ -705,7 +845,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                     parsedCommand = "AudioRecord",
                     status = "FAILED",
                     detail = "AudioRecord.read() returned $readCode",
-                    musicActive = isAudioMusicActive()
+                    musicActive = isAudioMusicActive(),
+                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
                 )
             },
             onZeroAudioStreak = {
@@ -717,7 +858,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                     parsedCommand = "MicCheck",
                     status = "WARN",
                     detail = "Sustained zero-PCM audio (~3s) — check system Mic toggle",
-                    musicActive = isAudioMusicActive()
+                    musicActive = isAudioMusicActive(),
+                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
                 )
                 feedbackPillManager?.showMessage("माइक से आवाज़ नहीं आ रही (Mic चेक करें)")
             }
@@ -741,7 +883,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                     parsedCommand = "CallGuard",
                     status = "IGNORED",
                     detail = "Skipped listening — phone call/ringtone active",
-                    musicActive = isAudioMusicActive()
+                    musicActive = isAudioMusicActive(),
+                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
                 )
                 feedbackPillManager?.showMessage("कॉल चालू है — अभी नहीं सुन रहा")
                 return
@@ -785,6 +928,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** Continuous session poori tarah band karo — dobara restart mat karo. */
     private fun stopListeningSession() {
         listeningSessionActive = false
+        pendingConfirmation = null
+        chainCancelled = true
         cancelInactivityTimer()
         consecutiveNoMatchCount = 0
         consecutiveRecoverErrors = 0
@@ -833,8 +978,13 @@ class VaaniAccessibilityService : AccessibilityService() {
         pwdFocused: Boolean = false,
         onComplete: () -> Unit = {}
     ) {
+        chainCancelled = false
         var index = 0
         fun runNext() {
+            if (chainCancelled) {
+                onComplete()
+                return
+            }
             if (index >= commands.size) {
                 // "फिर से पूरा" ke liye — sirf asal steps yaad rakho
                 // (StopListening / Repeat / Unknown dobara nahi chalte).
@@ -983,10 +1133,37 @@ class VaaniAccessibilityService : AccessibilityService() {
      * number overlay kabhi mat dikhao; number sirf "नंबर दिखाओ" par dikhte hain.
      * Async aur sync dono raste yahi use karte hain.
      */
+    private fun evaluateAndClickNode(displayLabel: String, node: AccessibilityNodeInfo): String {
+        val snap = captureScreenSnapshot()
+        val sensitiveOrFin = ScreenSafetyPolicy.isSensitiveScreen(snap) ||
+            ScreenSafetyPolicy.isFinancialPackage(snap.packageName)
+        val label = nodeLabel(node).ifEmpty { displayLabel }
+        val resId = node.viewIdResourceName?.toString().orEmpty()
+        return when (ScreenSafetyPolicy.classifyButtonNode(label, resId, sensitiveOrFin)) {
+            ButtonSafety.BLOCKED -> "सुरक्षा के लिए पैसे/पासवर्ड स्क्रीन पर यह काम बंद है"
+            ButtonSafety.REQUIRES_CONFIRMATION -> {
+                pendingConfirmation = PendingConfirmation(
+                    node = node,
+                    label = label,
+                    packageName = snap.packageName,
+                    expiresAtMs = SystemClock.uptimeMillis() + 10_000L
+                )
+                if (::mainHandler.isInitialized) {
+                    mainHandler.removeCallbacks(pendingTimeoutRunnable)
+                    mainHandler.postDelayed(pendingTimeoutRunnable, 10_000L)
+                }
+                feedbackPillManager?.showMessage("\"$label\" दबाएं? 'पक्का करो' या 'रद्द करो' बोलें")
+                "\"$label\" के लिए पुष्टि चाहिए ('पक्का करो' / 'रद्द करो')"
+            }
+            ButtonSafety.ALLOW_DIRECT -> {
+                if (clickNode(node)) "\"$displayLabel\" दबा दिया ✓" else "\"$displayLabel\" नहीं मिला"
+            }
+        }
+    }
+
     private fun clickResultFor(text: String, match: TextMatch): String {
-        val node = match.node
-        if (node != null && clickNode(node)) return "\"$text\" दबा दिया ✓"
-        return "\"$text\" नहीं मिला"
+        val node = match.node ?: return "\"$text\" नहीं मिला"
+        return evaluateAndClickNode(text, node)
     }
 
     /** Har 250ms par dhoondo, max 4500ms; milte hi turant aage badho. */
@@ -1084,6 +1261,12 @@ class VaaniAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_HOME)
             "ऐप से बाहर आ गए ✓ (Home)"
         }
+        VoiceCommand.CancelAction -> {
+            chainCancelled = true
+            pendingConfirmation = null
+            "रद्द किया ✓"
+        }
+        VoiceCommand.ConfirmAction -> "पुष्टि के लिए कोई काम बाकी नहीं"
         VoiceCommand.StopListening -> {
             stopListeningSession()
             "सुनना बंद कर दिया ✓"

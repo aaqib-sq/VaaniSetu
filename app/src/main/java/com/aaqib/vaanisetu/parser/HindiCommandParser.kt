@@ -101,14 +101,15 @@ object HindiCommandParser {
     )
 
     /** Poori boli hui line ko step-by-step commands mein todo. */
-    fun parseChain(raw: String): List<VoiceCommand> = parseChainWithNorm(raw).commands
+    fun parseChain(raw: String, hasPendingConfirmation: Boolean = false): List<VoiceCommand> =
+        parseChainWithNorm(raw, hasPendingConfirmation).commands
 
     /**
      * Single source of truth for both execution and DebugLogStore:
      * returns the exact normalized string matched on alongside parsed commands,
      * while preserving raw segment text for TypeText / search payloads.
      */
-    fun parseChainWithNorm(raw: String): ChainParseResult {
+    fun parseChainWithNorm(raw: String, hasPendingConfirmation: Boolean = false): ChainParseResult {
         val rawCollapsed = raw.trim().replace(Regex("\\s+"), " ")
         if (rawCollapsed.isEmpty()) return ChainParseResult("", emptyList())
         val normFull = TextNormalizer.normalizeForMatch(rawCollapsed)
@@ -118,7 +119,7 @@ object HindiCommandParser {
             Regex("(?i)(?<![\\p{L}\\p{M}0-9])खो\\s+लो(?![\\p{L}\\p{M}0-9])"), "खोलो"
         )
         val segments = splitChain(rawForSplit)
-        val commands = segments.map { parseSingle(it) }
+        val commands = segments.map { parseSingle(it, hasPendingConfirmation) }
         return ChainParseResult(normFull, commands)
     }
 
@@ -323,7 +324,7 @@ object HindiCommandParser {
     }
 
     /** Ek step ko command mein badlo (raw payload surakshit, match normalized). */
-    fun parseSingle(segment: String): VoiceCommand {
+    fun parseSingle(segment: String, hasPendingConfirmation: Boolean = false): VoiceCommand {
         val rawTrimmed = segment.trim().replace(Regex("\\s+"), " ")
         if (rawTrimmed.isEmpty()) return VoiceCommand.Unknown(segment)
         var text = TextNormalizer.normalizeForMatch(rawTrimmed)
@@ -345,6 +346,24 @@ object HindiCommandParser {
         val rawLower = text.lowercase()
         if (isStopListeningPhrase(rawLower)) {
             return VoiceCommand.StopListening
+        }
+        // 0-cancel. Highest-priority Cancel ("रद्द करो" / "रुको" / "कैंसिल" / "cancel")
+        val rawNormTrim = TextNormalizer.normalizeForMatch(rawTrimmed).lowercase()
+        if (rawNormTrim in setOf(
+                "रद्द करो", "रद्द कर दो", "रद्द", "कैंसिल करो", "कैंसिल",
+                "रुको", "रुक जाओ", "cancel", "cancel karo", "stop action",
+                "radd karo", "ruko", "मत करो"
+            )
+        ) {
+            return VoiceCommand.CancelAction
+        }
+        // 0-confirm. Only matches when service actually has a pending confirmation!
+        // NEVER matches bare "हाँ" / "हां" / "yes" (TV/background bleed risk).
+        if (hasPendingConfirmation && rawNormTrim in setOf(
+                "पक्का करो", "पक्का", "कन्फर्म करो", "कन्फर्म", "confirm", "pakka karo"
+            )
+        ) {
+            return VoiceCommand.ConfirmAction
         }
         text = HindiDictionary.cleanFillers(text)
         if (text.isEmpty()) return VoiceCommand.Unknown(segment)

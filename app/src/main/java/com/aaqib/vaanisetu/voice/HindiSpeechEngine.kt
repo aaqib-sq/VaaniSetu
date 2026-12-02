@@ -61,6 +61,29 @@ class HindiSpeechEngine(
     private var pipeWriteFd: ParcelFileDescriptor? = null
 
     private var recoverRetryCount = 0
+    private val opRing = ArrayDeque<String>(6)
+
+    private fun traceOp(op: String) {
+        synchronized(opRing) {
+            if (opRing.size >= 5) opRing.removeFirst()
+            opRing.addLast("${System.currentTimeMillis() % 100000}:$op")
+        }
+    }
+
+    fun recentOpsSummary(): String = synchronized(opRing) { opRing.joinToString(" -> ") }
+
+    fun activeRecognizerSummary(): String {
+        return try {
+            val engineId = SpeechEngineConfig.getEngineId(context)
+            if (engineId.startsWith("component:")) {
+                val pkg = ComponentName.unflattenFromString(engineId.removePrefix("component:"))?.packageName ?: engineId
+                val ver = try { context.packageManager.getPackageInfo(pkg, 0).versionName ?: "?" } catch (_: Exception) { "?" }
+                "$pkg:$ver"
+            } else engineId
+        } catch (_: Exception) {
+            "unknown"
+        }
+    }
 
     var lastErrorWasSegmented: Boolean = false
         private set
@@ -171,6 +194,7 @@ class HindiSpeechEngine(
         isListening = true
         onListeningChanged(true)
         onStatusText(UiLanguage.t(context, "listening"))
+        traceOp("startListening(seg=$segmentedSessionActive)")
         try {
             recognizer?.startListening(intent)
         } catch (e: Exception) {
@@ -188,6 +212,7 @@ class HindiSpeechEngine(
         segmentedSessionActive = false
         recoverRetryCount = 0
         closeAudioPipe()
+        traceOp("stopListening")
         if (wasListening) {
             onListeningChanged(false)
             try {
@@ -197,6 +222,7 @@ class HindiSpeechEngine(
     }
 
     fun destroy() {
+        traceOp("destroy")
         isListening = false
         segmentedSessionActive = false
         closeAudioPipe()
@@ -353,6 +379,7 @@ class HindiSpeechEngine(
                 }
 
                 override fun onError(error: Int) {
+                    traceOp("onError($error)")
                     val wasSegmented = segmentedSessionActive
                     lastErrorWasSegmented = wasSegmented
                     lastErrorGotSegment = gotAnySegmentInSession
@@ -403,6 +430,7 @@ class HindiSpeechEngine(
                 }
 
                 override fun onResults(results: Bundle?) {
+                    traceOp("onResults")
                     // Standard single-shot completion (or fallback if engine ignored segmented flag)
                     closeAudioPipe()
                     segmentedSessionActive = false
@@ -420,6 +448,7 @@ class HindiSpeechEngine(
                 }
 
                 override fun onSegmentResults(segmentResults: Bundle) {
+                    traceOp("onSegment")
                     // Continuous pipe mode: deliver command while keeping mic pipe OPEN!
                     gotAnySegmentInSession = true
                     recoverRetryCount = 0
