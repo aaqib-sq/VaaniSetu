@@ -275,7 +275,7 @@ object HindiDictionary {
         "settings" to listOf("सेटिंग्स", "सेटिंग", "विकल्प", "setting"),
         "back" to listOf("वापस", "पीछे", "peeche", "पीछे जाओ", "navigate up", "बैक"),
         "home" to listOf("होम", "होम स्क्रीन", "मुख्य स्क्रीन", "home tab"),
-        "close" to listOf("बंद", "क्लोज़", "क्लोज", "डिस्मिस", "dismiss"),
+        "close" to listOf("बंद", "band", "क्लोज़", "क्लोज", "डिस्मिस", "dismiss"),
         "ok" to listOf("ओके", "ठीक है", "theek hai", "okay", "समझ गया", "got it"),
         "cancel" to listOf("रद्द", "कैंसिल", "रद्द करो", "रहने दो", "rehne do", "मत करो"),
         "done" to listOf("हो गया", "पूरा", "समाप्त", "डन", "फिनिश", "finish", "complete"),

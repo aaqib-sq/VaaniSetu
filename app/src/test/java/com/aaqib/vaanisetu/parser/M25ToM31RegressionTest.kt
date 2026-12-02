@@ -29,7 +29,7 @@ class M25ToM31RegressionTest {
     fun m27_buttonSynonyms_countsAndZeroDuplicates() {
         assertEquals(111, HindiDictionary.buttonSynonyms.size)
         val all = HindiDictionary.buttonSynonyms.values.flatten()
-        assertEquals(480, all.size)
+        assertEquals(481, all.size)
         assertEquals(VoiceCommand.ClickByText("like"), HindiCommandParser.parseSingle("लाइक करो"))
         assertEquals(VoiceCommand.ClickByText("share"), HindiCommandParser.parseSingle("शेयर करो"))
         assertEquals(VoiceCommand.ClickByText("add to cart"), HindiCommandParser.parseSingle("कार्ट में डालो"))

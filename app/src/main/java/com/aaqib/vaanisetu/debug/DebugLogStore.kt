@@ -175,7 +175,8 @@ object DebugLogStore {
                         .append(escapeField(e.status)).append('\t')
                         .append(escapeField(e.detail)).append('\t')
                         .append(if (e.isPasswordRedacted) "1" else "0").append('\t')
-                        .append(if (e.musicActive) "1" else "0")
+                        .append(if (e.musicActive) "1" else "0").append('\t')
+                        .append(escapeField(e.recognizerInfo))
                         .append('\n')
                 }
                 file.writeText(sb.toString(), Charsets.UTF_8)
