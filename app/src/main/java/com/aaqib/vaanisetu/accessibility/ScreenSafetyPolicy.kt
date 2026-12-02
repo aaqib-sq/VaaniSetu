@@ -122,7 +122,11 @@ object ScreenSafetyPolicy {
             }
         }
 
-        if (destructiveKeywords.any { combined.contains(it) }) {
+        val hasDestructive = destructiveKeywords.any { kw ->
+            Regex("(?<![\\p{L}\\p{M}0-9])${Regex.escape(kw)}(?![\\p{L}\\p{M}0-9])")
+                .containsMatchIn(combined)
+        }
+        if (hasDestructive) {
             return ButtonSafety.REQUIRES_CONFIRMATION
         }
 

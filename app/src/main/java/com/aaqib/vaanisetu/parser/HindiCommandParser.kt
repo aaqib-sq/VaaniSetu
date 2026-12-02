@@ -273,9 +273,10 @@ object HindiCommandParser {
      */
     private fun isStopListeningPhrase(rawLower: String): Boolean {
         val listenWords = listOf(
-            "सुनना", "सुना", "सुनो", "सोना", "माइक", "लिसनिंग", "listening"
+            "सुनना", "सुना", "सुनो", "सोना", "माइक", "लिसनिंग", "listening",
+            "sunna", "suno", "mic"
         )
-        val stopWords = listOf("बंद", "रोको", "स्टॉप", "stop")
+        val stopWords = listOf("बंद", "रोको", "स्टॉप", "stop", "band", "roko")
         fun positions(words: List<String>): List<IntRange> {
             val out = ArrayList<IntRange>()
             for (w in words) {

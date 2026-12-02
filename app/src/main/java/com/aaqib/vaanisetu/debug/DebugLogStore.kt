@@ -42,10 +42,8 @@ object DebugLogStore {
         if (logFile != null) return
         val file = File(context.applicationContext.filesDir, FILE_NAME)
         logFile = file
-        ioExecutor.execute {
-            if (file.exists()) {
-                loadFromFileAsync(file)
-            }
+        if (file.exists()) {
+            loadFromFileLocked(file)
         }
     }
 
@@ -186,7 +184,7 @@ object DebugLogStore {
         }
     }
 
-    private fun loadFromFileAsync(file: File) {
+    private fun loadFromFileLocked(file: File) {
         val loaded = ArrayList<DebugLogEntry>()
         try {
             val lines = file.readLines(Charsets.UTF_8)
@@ -205,15 +203,12 @@ object DebugLogStore {
                         status = cols[6],
                         detail = cols[7],
                         isPasswordRedacted = cols[8] == "1",
-                        musicActive = cols.getOrNull(9) == "1"
+                        musicActive = cols.getOrNull(9) == "1",
+                        recognizerInfo = cols.getOrNull(10) ?: ""
                     )
                 )
             }
-            synchronized(this) {
-                if (entries.isEmpty()) {
-                    entries.addAll(loaded.takeLast(MAX_ENTRIES))
-                }
-            }
+            entries.addAll(loaded.takeLast(MAX_ENTRIES))
         } catch (_: Exception) {
         }
     }

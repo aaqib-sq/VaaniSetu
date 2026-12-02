@@ -60,6 +60,11 @@ class Phase4aSafetyTest {
             ButtonSafety.BLOCKED,
             ScreenSafetyPolicy.classifyButtonNode("Pay ₹500", "com.phonepe:id/btn_pay", true)
         )
+        // "Preset" must NOT false-trigger "reset"
+        assertEquals(
+            ButtonSafety.ALLOW_DIRECT,
+            ScreenSafetyPolicy.classifyButtonNode("Preset", "com.example:id/preset_btn", false)
+        )
     }
 
     @Test

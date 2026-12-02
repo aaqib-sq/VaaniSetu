@@ -703,7 +703,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 audioMode = audioMode,
                 rawTop = text,
                 nBest = nBest,
-                normalized = normLine.ifEmpty { trimmed },
+                normalized = trimmed,
                 parsedCommand = "StopListening",
                 status = "SUCCESS",
                 detail = "सुनना बंद कर दिया ✓",
@@ -1193,11 +1193,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun executeOneSync(cmd: VoiceCommand): String = when (cmd) {
         is VoiceCommand.OpenApp -> if (openApp(cmd.appName)) "खुल गया ✓" else "ऐप नहीं मिला: ${cmd.appName}"
-        is VoiceCommand.ClickNumber -> if (clickNumber(cmd)) {
-            if (cmd.isLast) "आखिरी नंबर दबा दिया ✓" else "नंबर ${cmd.number} दबा दिया ✓"
-        } else {
-            if (cmd.isLast) "आखिरी नंबर नहीं मिला" else "नंबर ${cmd.number} नहीं मिला"
-        }
+        is VoiceCommand.ClickNumber -> clickNumber(cmd)
         is VoiceCommand.ClickByText -> clickResultFor(cmd.text, findClickableTextNode(cmd.text))
         is VoiceCommand.ClickTab -> {
             val node = findTabNode(cmd.text)
@@ -1439,18 +1435,21 @@ class VaaniAccessibilityService : AccessibilityService() {
         numberedNodes = emptyList()
     }
 
-    private fun clickNumber(cmd: VoiceCommand.ClickNumber): Boolean {
+    private fun clickNumber(cmd: VoiceCommand.ClickNumber): String {
         if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
-            if (!showNumbersInternal()) return false
+            if (!showNumbersInternal()) {
+                return if (cmd.isLast) "आखिरी नंबर नहीं मिला" else "नंबर ${cmd.number} नहीं मिला"
+            }
         }
         val node = if (cmd.isLast) {
             numberedNodes.lastOrNull()
         } else {
             numberedNodes.getOrNull(cmd.number - 1)
-        } ?: return false
-        val clicked = clickNode(node)
+        } ?: return if (cmd.isLast) "आखिरी नंबर नहीं मिला" else "नंबर ${cmd.number} नहीं मिला"
+        val display = if (cmd.isLast) "आखिरी नंबर" else "नंबर ${cmd.number}"
+        val res = evaluateAndClickNode(display, node)
         hideNumbers()
-        return clicked
+        return res
     }
 
     // ---- Click by text (dictionary + scoring + disambiguation) ----
@@ -1793,7 +1792,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         val node = findEditableNode()
         if (node != null && !node.isPassword) return editFocusedText(clearAll = false)
         val match = findClickableTextNode("delete")
-        if (match.node != null && clickNode(match.node)) return "\"delete\" दबा दिया ✓"
+        if (match.node != null) return evaluateAndClickNode("delete", match.node)
         return "लिखने की जगह नहीं मिली"
     }
 

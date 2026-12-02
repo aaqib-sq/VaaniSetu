@@ -30,7 +30,9 @@ object PhoneticNormalizer {
     private val guardedPairs: Set<Pair<String, String>> = setOf(
         "कॉल" to "खोल", "कॉल" to "खोलो", "कॉल" to "खोलें", "कॉल" to "खोलिए",
         "call" to "khol", "call" to "kholo", "call" to "खोल", "call" to "खोलो",
-        "कॉल" to "khol", "कॉल" to "kholo"
+        "कॉल" to "khol", "कॉल" to "kholo",
+        "लाइक" to "लिख", "लाइक" to "लिखो", "लाइक" to "लिखें", "लाइक" to "लिखिए",
+        "लाइक" to "likh", "लाइक" to "likho", "like" to "लिख", "like" to "लिखो"
     )
 
     fun isGuardedPair(a: String, b: String): Boolean {
