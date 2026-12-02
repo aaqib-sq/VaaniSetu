@@ -398,7 +398,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     status = "IGNORED",
                     detail = "Call/Ringtone detected (mode=$mode) — stopped listening",
                     musicActive = isAudioMusicActive(),
-                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
+                    recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
                 )
                 stopListeningSession()
             }
@@ -846,7 +846,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     status = "FAILED",
                     detail = "AudioRecord.read() returned $readCode",
                     musicActive = isAudioMusicActive(),
-                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
+                    recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
                 )
             },
             onZeroAudioStreak = {
@@ -859,7 +859,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     status = "WARN",
                     detail = "Sustained zero-PCM audio (~3s) — check system Mic toggle",
                     musicActive = isAudioMusicActive(),
-                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
+                    recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
                 )
                 feedbackPillManager?.showMessage("माइक से आवाज़ नहीं आ रही (Mic चेक करें)")
             }
@@ -884,7 +884,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     status = "IGNORED",
                     detail = "Skipped listening — phone call/ringtone active",
                     musicActive = isAudioMusicActive(),
-                    recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
+                    recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
                 )
                 feedbackPillManager?.showMessage("कॉल चालू है — अभी नहीं सुन रहा")
                 return
