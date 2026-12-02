@@ -401,6 +401,66 @@ object UiLanguage {
             ENGLISH to "Close",
             HINGLISH to "Band karein",
             HINDI to "बंद करें"
+        ),
+        "setupDoctorTitle" to mapOf(
+            ENGLISH to "Setup Doctor",
+            HINGLISH to "Setup Doctor",
+            HINDI to "सेटअप डॉक्टर"
+        ),
+        "setupDoctorSub" to mapOf(
+            ENGLISH to "Check mic, permissions & battery health",
+            HINGLISH to "Mic, permissions aur battery ki haalat dekhein",
+            HINDI to "माइक, परमिशन और बैटरी की हालत जांचें"
+        ),
+        "docPass" to mapOf(
+            ENGLISH to "OK",
+            HINGLISH to "Sahi",
+            HINDI to "सही"
+        ),
+        "docFail" to mapOf(
+            ENGLISH to "Action needed",
+            HINGLISH to "Theek karein",
+            HINDI to "ठीक करें"
+        ),
+        "docWarn" to mapOf(
+            ENGLISH to "Check One UI",
+            HINGLISH to "One UI check karein",
+            HINDI to "One UI जांचें"
+        ),
+        "docItemMic" to mapOf(
+            ENGLISH to "Microphone permission",
+            HINGLISH to "Microphone permission",
+            HINDI to "माइक परमिशन"
+        ),
+        "docItemA11y" to mapOf(
+            ENGLISH to "Accessibility service",
+            HINGLISH to "Accessibility service",
+            HINDI to "Accessibility सेवा"
+        ),
+        "docItemNotif" to mapOf(
+            ENGLISH to "Notifications & Stop button",
+            HINGLISH to "Notifications aur Stop button",
+            HINDI to "नोटिफिकेशन और Stop बटन"
+        ),
+        "docItemHindiPack" to mapOf(
+            ENGLISH to "Offline Hindi speech pack",
+            HINGLISH to "Offline Hindi speech pack",
+            HINDI to "ऑफलाइन हिंदी स्पीच पैक"
+        ),
+        "docItemBattery" to mapOf(
+            ENGLISH to "Battery unrestricted",
+            HINGLISH to "Battery unrestricted",
+            HINDI to "बैटरी बिना रोक-टोक"
+        ),
+        "docBatteryNote" to mapOf(
+            ENGLISH to "In App Info: keep 'Pause app activity if unused' OFF & Battery Unrestricted.",
+            HINGLISH to "App Info mein 'Pause app activity if unused' OFF aur Battery Unrestricted rakhein.",
+            HINDI to "App Info में 'Pause app activity if unused' बंद और Battery Unrestricted रखें।"
+        ),
+        "docOpenAppInfo" to mapOf(
+            ENGLISH to "App Info",
+            HINGLISH to "App Info",
+            HINDI to "App Info खोलें"
         )
     )
 }

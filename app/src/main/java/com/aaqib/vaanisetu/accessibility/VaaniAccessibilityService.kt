@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.graphics.Path
@@ -31,6 +32,7 @@ import android.speech.SpeechRecognizer
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.app.ServiceCompat
 import com.aaqib.vaanisetu.R
 import com.aaqib.vaanisetu.debug.DebugLogStore
 import com.aaqib.vaanisetu.macro.MacroStore
@@ -39,6 +41,7 @@ import com.aaqib.vaanisetu.parser.HindiDictionary
 import com.aaqib.vaanisetu.parser.PhoneticNormalizer
 import com.aaqib.vaanisetu.parser.ScrollDirection
 import com.aaqib.vaanisetu.parser.VoiceCommand
+import com.aaqib.vaanisetu.voice.CallStateHelper
 import com.aaqib.vaanisetu.voice.HindiSpeechEngine
 
 /**
@@ -170,6 +173,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private var accessibilityButtonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
     private var screenReceiverRegistered = false
+    private var modeChangedListener: AudioManager.OnModeChangedListener? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -180,6 +184,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         instance = this
         registerAccessibilityButtonCallback()
         registerScreenReceiver()
+        registerAudioModeListener()
         showReadyNotification()
     }
 
@@ -211,6 +216,7 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** Engine, overlay, receiver — sab kuch poori tarah band karo. */
     private fun cleanup() {
         unregisterAccessibilityButtonCallback()
+        unregisterAudioModeListener()
         unregisterScreenReceiver()
         hideReadyNotification()
         try {
@@ -297,6 +303,11 @@ class VaaniAccessibilityService : AccessibilityService() {
                     }
                     mainHandler.postDelayed({ toggleListening() }, 300)
                 }
+                ACTION_STOP_LISTENING -> {
+                    if (listeningSessionActive || speechEngine?.isCurrentlyListening() == true) {
+                        stopListeningSession()
+                    }
+                }
             }
         }
     }
@@ -307,6 +318,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(ACTION_TOGGLE_LISTENING)
+            addAction(ACTION_STOP_LISTENING)
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -337,27 +349,79 @@ class VaaniAccessibilityService : AccessibilityService() {
         updateReadyNotification(false)
     }
 
-    private fun updateReadyNotification(listening: Boolean) {
-        // Android 13+ par bina POST_NOTIFICATIONS ke notification nahi dikhegi.
+    private fun isAudioMusicActive(): Boolean {
+        return try {
+            (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.isMusicActive == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isCallInProgress(): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            CallStateHelper.isCallOrRingtoneMode(am.mode)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun registerAudioModeListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || modeChangedListener != null) return
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val listener = AudioManager.OnModeChangedListener { mode ->
+            if (CallStateHelper.isCallOrRingtoneMode(mode) && listeningSessionActive) {
+                DebugLogStore.record(
+                    audioMode = currentAudioModeLabel(),
+                    rawTop = "",
+                    nBest = emptyList(),
+                    normalized = "",
+                    parsedCommand = "CallGuard",
+                    status = "IGNORED",
+                    detail = "Call/Ringtone detected (mode=$mode) — stopped listening",
+                    musicActive = isAudioMusicActive()
+                )
+                stopListeningSession()
+            }
+        }
+        modeChangedListener = listener
+        try {
+            am.addOnModeChangedListener(mainExecutor, listener)
+        } catch (_: Exception) {
+            modeChangedListener = null
+        }
+    }
+
+    private fun unregisterAudioModeListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val listener = modeChangedListener ?: return
+        modeChangedListener = null
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            am.removeOnModeChangedListener(listener)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildServiceNotification(listening: Boolean): Notification? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
-                return
+                return null
             }
         }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE)
-            as? NotificationManager ?: return
+            as? NotificationManager ?: return null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID, "VaaniSetu", NotificationManager.IMPORTANCE_LOW
             ).apply { setShowBadge(false) }
             manager.createNotificationChannel(channel)
         }
-        // Notification se kabhi Activity na khule — broadcast se toggle ho.
-        val intent = Intent(ACTION_TOGGLE_LISTENING).setPackage(packageName)
-        val pending = PendingIntent.getBroadcast(
-            this, 0, intent,
+        val toggleIntent = Intent(ACTION_TOGGLE_LISTENING).setPackage(packageName)
+        val pendingToggle = PendingIntent.getBroadcast(
+            this, 0, toggleIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -367,17 +431,65 @@ class VaaniAccessibilityService : AccessibilityService() {
             Notification.Builder(this)
         }
         val (title, text) = if (listening) {
-            "VaaniSetu is listening" to "रोकने के लिए टैप करें"
+            "VaaniSetu is listening" to "रोकने के लिए Stop दबाएं"
         } else {
             "VaaniSetu is ready" to "शुरू करने के लिए टैप करें"
         }
-        val notification = builder
+        builder
             .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_vaani)
-            .setContentIntent(pending)
+            .setContentIntent(pendingToggle)
             .setOngoing(true)
-            .build()
+
+        if (listening) {
+            val stopIntent = Intent(ACTION_STOP_LISTENING).setPackage(packageName)
+            val pendingStop = PendingIntent.getBroadcast(
+                this, 1, stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                Notification.Action.Builder(null, "Stop", pendingStop).build()
+            )
+        }
+        return builder.build()
+    }
+
+    private fun promoteToMicForeground() {
+        val notification = buildServiceNotification(true) ?: return
+        try {
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        } catch (e: Exception) {
+            // Android 14+ background start restriction fallback: log cleanly and continue
+            DebugLogStore.record(
+                audioMode = "System",
+                rawTop = "",
+                nBest = emptyList(),
+                normalized = "",
+                parsedCommand = "FGS_Start",
+                status = "WARN",
+                detail = "startForeground fallback: ${e.javaClass.simpleName}: ${e.message}",
+                musicActive = isAudioMusicActive()
+            )
+        }
+    }
+
+    private fun detachMicForeground() {
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateReadyNotification(listening: Boolean) {
+        val notification = buildServiceNotification(listening) ?: return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE)
+            as? NotificationManager ?: return
         manager.notify(NOTIFICATION_ID, notification)
     }
 
@@ -434,7 +546,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                 parsedCommand = "StopListening",
                 status = "SUCCESS",
                 detail = "सुनना बंद कर दिया ✓",
-                isPasswordFocused = pwdFocused
+                isPasswordFocused = pwdFocused,
+                musicActive = isAudioMusicActive()
             )
             postStep(onStep, "सुनना बंद कर दिया ✓")
             stopListeningSession()
@@ -453,7 +566,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                 parsedCommand = "StopListening",
                 status = "SUCCESS",
                 detail = "सुनना बंद कर दिया ✓",
-                isPasswordFocused = pwdFocused
+                isPasswordFocused = pwdFocused,
+                musicActive = isAudioMusicActive()
             )
             postStep(onStep, "सुनना बंद कर दिया ✓")
             stopListeningSession()
@@ -475,7 +589,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                 parsedCommand = "Empty",
                 status = "IGNORED",
                 detail = "कोई कमांड समझ नहीं आया।",
-                isPasswordFocused = pwdFocused
+                isPasswordFocused = pwdFocused,
+                musicActive = isAudioMusicActive()
             )
             postStep(onStep, "कोई कमांड समझ नहीं आया।")
             scheduleContinuousRestart()
@@ -532,15 +647,19 @@ class VaaniAccessibilityService : AccessibilityService() {
                         onStepLog?.invoke("सुनने में त्रुटि: $errorMsg")
                     }
                 }
+                val eng = speechEngine
+                val errMode = if (eng?.lastErrorWasSegmented == true) "Pipe" else "SingleShot"
+                val diagDetail = "$errorMsg (seg=${eng?.lastErrorWasSegmented}, gotSeg=${eng?.lastErrorGotSegment}, retry=${eng?.lastErrorRetryCount})"
                 DebugLogStore.record(
-                    audioMode = currentAudioModeLabel(),
+                    audioMode = errMode,
                     rawTop = "",
                     nBest = emptyList(),
                     normalized = "",
                     parsedCommand = "SpeechError",
                     status = "FAILED",
-                    detail = errorMsg,
-                    isPasswordFocused = isPasswordInputFocused()
+                    detail = diagDetail,
+                    isPasswordFocused = isPasswordInputFocused(),
+                    musicActive = isAudioMusicActive()
                 )
                 feedbackPillManager?.showMessage(errorMsg)
                 scheduleContinuousRestart()
@@ -574,7 +693,32 @@ class VaaniAccessibilityService : AccessibilityService() {
                     }
                 }
             },
-            onShouldRecover = { listeningSessionActive }
+            onShouldRecover = { listeningSessionActive },
+            onPipeReadError = { readCode ->
+                DebugLogStore.record(
+                    audioMode = "Pipe",
+                    rawTop = "",
+                    nBest = emptyList(),
+                    normalized = "",
+                    parsedCommand = "AudioRecord",
+                    status = "FAILED",
+                    detail = "AudioRecord.read() returned $readCode",
+                    musicActive = isAudioMusicActive()
+                )
+            },
+            onZeroAudioStreak = {
+                DebugLogStore.record(
+                    audioMode = "Pipe",
+                    rawTop = "",
+                    nBest = emptyList(),
+                    normalized = "",
+                    parsedCommand = "MicCheck",
+                    status = "WARN",
+                    detail = "Sustained zero-PCM audio (~3s) — check system Mic toggle",
+                    musicActive = isAudioMusicActive()
+                )
+                feedbackPillManager?.showMessage("माइक से आवाज़ नहीं आ रही (Mic चेक करें)")
+            }
         )
         speechEngine = engine
         return engine
@@ -586,12 +730,27 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (engine.isCurrentlyListening() || listeningSessionActive) {
             stopListeningSession()
         } else {
+            if (isCallInProgress()) {
+                DebugLogStore.record(
+                    audioMode = "System",
+                    rawTop = "",
+                    nBest = emptyList(),
+                    normalized = "",
+                    parsedCommand = "CallGuard",
+                    status = "IGNORED",
+                    detail = "Skipped listening — phone call/ringtone active",
+                    musicActive = isAudioMusicActive()
+                )
+                feedbackPillManager?.showMessage("कॉल चालू है — अभी नहीं सुन रहा")
+                return
+            }
             listeningSessionActive = true
             consecutiveNoMatchCount = 0
             consecutiveRecoverErrors = 0
             lastErrorWasRecoverable = false
             clearRepeatMemory()
             resetInactivityTimer()
+            promoteToMicForeground()
             engine.startListening()
             feedbackPillManager?.showListening()
         }
@@ -634,6 +793,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             // Ignore karo.
         }
         feedbackPillManager?.showStopped()
+        detachMicForeground()
         updateReadyNotification(false)
         requestTileRefresh()
     }
@@ -1608,6 +1768,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         /** Notification tap se mic toggle — broadcast action (koi Activity nahi khulti). */
         const val ACTION_TOGGLE_LISTENING =
             "com.aaqib.vaanisetu.ACTION_TOGGLE_LISTENING"
+        const val ACTION_STOP_LISTENING =
+            "com.aaqib.vaanisetu.ACTION_STOP_LISTENING"
 
         /** MainActivity step log ke liye — onResume mein set, onPause mein null. */
         var onStepLog: ((String) -> Unit)? = null

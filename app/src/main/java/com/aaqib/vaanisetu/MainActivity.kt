@@ -10,7 +10,9 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
@@ -88,6 +90,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowGuide: LinearLayout
     private lateinit var tvRowGuideTitle: TextView
     private lateinit var tvRowGuideSub: TextView
+    private lateinit var rowSetupDoctor: LinearLayout
+    private lateinit var tvRowSetupDoctorTitle: TextView
+    private lateinit var tvRowSetupDoctorSub: TextView
     private lateinit var rowDebugLog: LinearLayout
     private lateinit var tvRowDebugLogTitle: TextView
     private lateinit var tvRowDebugLogSub: TextView
@@ -176,6 +181,9 @@ class MainActivity : AppCompatActivity() {
         rowGuide = findViewById(R.id.rowGuide)
         tvRowGuideTitle = findViewById(R.id.tvRowGuideTitle)
         tvRowGuideSub = findViewById(R.id.tvRowGuideSub)
+        rowSetupDoctor = findViewById(R.id.rowSetupDoctor)
+        tvRowSetupDoctorTitle = findViewById(R.id.tvRowSetupDoctorTitle)
+        tvRowSetupDoctorSub = findViewById(R.id.tvRowSetupDoctorSub)
         rowDebugLog = findViewById(R.id.rowDebugLog)
         tvRowDebugLogTitle = findViewById(R.id.tvRowDebugLogTitle)
         tvRowDebugLogSub = findViewById(R.id.tvRowDebugLogSub)
@@ -188,6 +196,7 @@ class MainActivity : AppCompatActivity() {
 
         btnHelp.setOnClickListener { showHelpDialog() }
         rowGuide.setOnClickListener { showHelpDialog() }
+        rowSetupDoctor.setOnClickListener { showSetupDoctorDialog() }
         rowDebugLog.setOnClickListener { showDebugLogDialog() }
         btnNavMic.setOnClickListener { showTab(0) }
         btnNavMacros.setOnClickListener { showTab(1) }
@@ -636,6 +645,51 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun showSetupDoctorDialog() {
+        val hasMic = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        val a11yOn = VaaniAccessibilityService.isEnabled(this)
+        val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val batteryFree = pm?.isIgnoringBatteryOptimizations(packageName) == true
+
+        fun badge(ok: Boolean): String = if (ok) "● " + UiLanguage.t(this, "docPass") else "● " + UiLanguage.t(this, "docFail")
+
+        OfflinePackChecker.check(this) { packStatus ->
+            runOnUiThread {
+                val packOk = packStatus.isHindiInstalled
+                val report = buildString {
+                    append(UiLanguage.t(this@MainActivity, "docItemMic")).append(": ").append(badge(hasMic)).append("\n")
+                    append(UiLanguage.t(this@MainActivity, "docItemA11y")).append(": ").append(badge(a11yOn)).append("\n")
+                    append(UiLanguage.t(this@MainActivity, "docItemNotif")).append(": ").append(badge(hasNotif)).append("\n")
+                    append(UiLanguage.t(this@MainActivity, "docItemHindiPack")).append(": ").append(badge(packOk)).append("\n")
+                    append(UiLanguage.t(this@MainActivity, "docItemBattery")).append(": ")
+                    append(if (batteryFree) "● " + UiLanguage.t(this@MainActivity, "docPass") + " (" + UiLanguage.t(this@MainActivity, "docWarn") + ")" else badge(false))
+                    append("\n\n").append(UiLanguage.t(this@MainActivity, "docBatteryNote"))
+                }
+                showAmoledActionDialog(
+                    title = UiLanguage.t(this@MainActivity, "setupDoctorTitle"),
+                    message = report,
+                    primaryLabel = UiLanguage.t(this@MainActivity, "docOpenAppInfo"),
+                    secondaryLabel = UiLanguage.t(this@MainActivity, "helpClose"),
+                    cancelable = true,
+                    onPrimary = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", packageName, null)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                    }
+                )
+            }
+        }
+    }
+
     private fun showDebugLogDialog() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -767,6 +821,8 @@ class MainActivity : AppCompatActivity() {
         tvRowUiLangValue.text = UiLanguage.label(UiLanguage.get(this))
         tvRowGuideTitle.text = UiLanguage.t(this, "helpTitle")
         tvRowGuideSub.text = UiLanguage.t(this, "guideSub")
+        tvRowSetupDoctorTitle.text = UiLanguage.t(this, "setupDoctorTitle")
+        tvRowSetupDoctorSub.text = UiLanguage.t(this, "setupDoctorSub")
         tvRowDebugLogTitle.text = UiLanguage.t(this, "debugLogTitle")
         tvRowDebugLogSub.text = UiLanguage.t(this, "debugLogSub")
 

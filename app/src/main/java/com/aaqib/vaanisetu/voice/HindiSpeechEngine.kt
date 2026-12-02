@@ -40,7 +40,9 @@ class HindiSpeechEngine(
     private val onFinalResults: (List<String>) -> Unit,
     private val onErrorText: (String) -> Unit,
     private val onErrorCode: ((Int) -> Unit)? = null,
-    private val onShouldRecover: (() -> Boolean)? = null
+    private val onShouldRecover: (() -> Boolean)? = null,
+    private val onPipeReadError: ((Int) -> Unit)? = null,
+    private val onZeroAudioStreak: (() -> Unit)? = null
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -59,6 +61,13 @@ class HindiSpeechEngine(
     private var pipeWriteFd: ParcelFileDescriptor? = null
 
     private var recoverRetryCount = 0
+
+    var lastErrorWasSegmented: Boolean = false
+        private set
+    var lastErrorGotSegment: Boolean = false
+        private set
+    var lastErrorRetryCount: Int = 0
+        private set
 
     fun isCurrentlyListening(): Boolean = isListening
 
@@ -255,6 +264,7 @@ class HindiSpeechEngine(
             return null
         }
 
+        val silenceTracker = SilenceStreakTracker()
         val thread = Thread({
             val buffer = ByteArray(1024)
             try {
@@ -262,8 +272,12 @@ class HindiSpeechEngine(
                     while (pipeRunning.get()) {
                         val read = recorder.read(buffer, 0, buffer.size)
                         if (read > 0) {
+                            if (silenceTracker.onBuffer(buffer, read)) {
+                                mainHandler.post { onZeroAudioStreak?.invoke() }
+                            }
                             out.write(buffer, 0, read)
                         } else if (read < 0) {
+                            mainHandler.post { onPipeReadError?.invoke(read) }
                             break
                         }
                     }
@@ -340,6 +354,9 @@ class HindiSpeechEngine(
 
                 override fun onError(error: Int) {
                     val wasSegmented = segmentedSessionActive
+                    lastErrorWasSegmented = wasSegmented
+                    lastErrorGotSegment = gotAnySegmentInSession
+                    lastErrorRetryCount = recoverRetryCount
                     closeAudioPipe()
                     segmentedSessionActive = false
                     isListening = false

@@ -15,7 +15,8 @@ data class DebugLogEntry(
     val parsedCommand: String,
     val status: String,
     val detail: String,
-    val isPasswordRedacted: Boolean = false
+    val isPasswordRedacted: Boolean = false,
+    val musicActive: Boolean = false
 )
 
 /**
@@ -53,6 +54,7 @@ object DebugLogStore {
         status: String,
         detail: String,
         isPasswordFocused: Boolean = false,
+        musicActive: Boolean = false,
         timestampMs: Long = System.currentTimeMillis()
     ) {
         val safeRaw = if (isPasswordFocused) REDACTED_TEXT else rawTop
@@ -69,7 +71,8 @@ object DebugLogStore {
             parsedCommand = safeCmd,
             status = status,
             detail = detail,
-            isPasswordRedacted = isPasswordFocused
+            isPasswordRedacted = isPasswordFocused,
+            musicActive = musicActive
         )
         entries.add(entry)
         while (entries.size > MAX_ENTRIES) {
@@ -101,7 +104,8 @@ object DebugLogStore {
         // Show newest first for quick phone reading
         for (e in entries.asReversed()) {
             val timeStr = fmt.format(Date(e.timestampMs))
-            sb.append("[").append(timeStr).append(" | ").append(e.audioMode).append("] ")
+            val musicTag = if (e.musicActive) " | MEDIA_ON" else ""
+            sb.append("[").append(timeStr).append(" | ").append(e.audioMode).append(musicTag).append("] ")
                 .append(e.status).append("\n")
             sb.append("  Heard: ").append(e.rawTop).append("\n")
             if (e.nBest.size > 1) {
@@ -133,6 +137,7 @@ object DebugLogStore {
                 .append(" | nBest=").append(e.nBest.joinToString(" / "))
                 .append(" | norm=").append(e.normalized)
                 .append(" | cmd=").append(e.parsedCommand)
+                .append(" | music=").append(e.musicActive)
                 .append(" | detail=").append(e.detail)
                 .append("\n")
         }
@@ -158,7 +163,8 @@ object DebugLogStore {
                     .append(escapeField(e.parsedCommand)).append('\t')
                     .append(escapeField(e.status)).append('\t')
                     .append(escapeField(e.detail)).append('\t')
-                    .append(if (e.isPasswordRedacted) "1" else "0")
+                    .append(if (e.isPasswordRedacted) "1" else "0").append('\t')
+                    .append(if (e.musicActive) "1" else "0")
                     .append('\n')
             }
             file.writeText(sb.toString(), Charsets.UTF_8)
@@ -183,7 +189,8 @@ object DebugLogStore {
                         parsedCommand = cols[5],
                         status = cols[6],
                         detail = cols[7],
-                        isPasswordRedacted = cols[8] == "1"
+                        isPasswordRedacted = cols[8] == "1",
+                        musicActive = cols.getOrNull(9) == "1"
                     )
                 )
             }
