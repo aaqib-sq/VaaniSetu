@@ -366,6 +366,41 @@ object UiLanguage {
             ENGLISH to "Speech error (code %d)",
             HINGLISH to "Speech error (code %d)",
             HINDI to "अज्ञात त्रुटि (कोड: %d)"
+        ),
+        "debugLogTitle" to mapOf(
+            ENGLISH to "Debug Log",
+            HINGLISH to "Debug Log",
+            HINDI to "डिबग लॉग"
+        ),
+        "debugLogSub" to mapOf(
+            ENGLISH to "Inspect heard commands & results",
+            HINGLISH to "Suna gaya text aur action dekhein",
+            HINDI to "सुने गए कमांड और नतीजे देखें"
+        ),
+        "debugLogEmpty" to mapOf(
+            ENGLISH to "No logs yet. Speak a command to record here.",
+            HINGLISH to "Abhi koi log nahi hai. Koi command bolkar dekhein.",
+            HINDI to "अभी कोई लॉग नहीं है। कोई कमांड बोलकर देखें।"
+        ),
+        "debugLogCopy" to mapOf(
+            ENGLISH to "Copy",
+            HINGLISH to "Copy",
+            HINDI to "कॉपी करें"
+        ),
+        "debugLogCopied" to mapOf(
+            ENGLISH to "Logs copied to clipboard",
+            HINGLISH to "Logs clipboard par copy ho gaye",
+            HINDI to "लॉग कॉपी हो गए"
+        ),
+        "debugLogClear" to mapOf(
+            ENGLISH to "Clear",
+            HINGLISH to "Saaf karein",
+            HINDI to "साफ़ करें"
+        ),
+        "debugLogClose" to mapOf(
+            ENGLISH to "Close",
+            HINGLISH to "Band karein",
+            HINDI to "बंद करें"
         )
     )
 }

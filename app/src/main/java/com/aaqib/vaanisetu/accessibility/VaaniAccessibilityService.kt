@@ -32,6 +32,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.aaqib.vaanisetu.R
+import com.aaqib.vaanisetu.debug.DebugLogStore
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.HindiDictionary
@@ -173,6 +174,7 @@ class VaaniAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         mainHandler = Handler(Looper.getMainLooper())
+        DebugLogStore.init(this)
         overlayManager = OverlayManager(this)
         feedbackPillManager = FeedbackPillManager(this)
         instance = this
@@ -399,7 +401,24 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     // ---- Spoken text entry point (MainActivity + floating bubble, dono) ----
 
-    private fun handleSpokenTextInternal(text: String, onStep: (String) -> Unit) {
+    private fun isPasswordInputFocused(): Boolean {
+        return try {
+            rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun currentAudioModeLabel(): String =
+        if (speechEngine?.isUsingSegmentedPipe() == true) "Pipe" else "SingleShot"
+
+    private fun handleSpokenTextInternal(
+        text: String,
+        onStep: (String) -> Unit,
+        nBest: List<String> = listOf(text)
+    ) {
+        val pwdFocused = isPasswordInputFocused()
+        val audioMode = currentAudioModeLabel()
         // Pill dikh rahi thi (session chal raha hai) aur user ne sirf
         // "बंद करो" / "रोको" bola — matlab sunna band karo, Home nahi.
         val trimmed = text.trim().lowercase()
@@ -407,6 +426,16 @@ class VaaniAccessibilityService : AccessibilityService() {
                 "बंद करो", "रोको", "band karo", "बंद", "stop", "स्टॉप"
             )
         ) {
+            DebugLogStore.record(
+                audioMode = audioMode,
+                rawTop = text,
+                nBest = nBest,
+                normalized = trimmed,
+                parsedCommand = "StopListening",
+                status = "SUCCESS",
+                detail = "सुनना बंद कर दिया ✓",
+                isPasswordFocused = pwdFocused
+            )
             postStep(onStep, "सुनना बंद कर दिया ✓")
             stopListeningSession()
             return
@@ -416,6 +445,16 @@ class VaaniAccessibilityService : AccessibilityService() {
         // बंद करो" mein pehla step YouTube chalna chahiye, isliye firstOrNull).
         val parsed = HindiCommandParser.parseChain(text)
         if (parsed.firstOrNull() is VoiceCommand.StopListening) {
+            DebugLogStore.record(
+                audioMode = audioMode,
+                rawTop = text,
+                nBest = nBest,
+                normalized = trimmed,
+                parsedCommand = "StopListening",
+                status = "SUCCESS",
+                detail = "सुनना बंद कर दिया ✓",
+                isPasswordFocused = pwdFocused
+            )
             postStep(onStep, "सुनना बंद कर दिया ✓")
             stopListeningSession()
             return
@@ -428,13 +467,25 @@ class VaaniAccessibilityService : AccessibilityService() {
             parsed
         }
         if (commands.isEmpty()) {
+            DebugLogStore.record(
+                audioMode = audioMode,
+                rawTop = text,
+                nBest = nBest,
+                normalized = trimmed,
+                parsedCommand = "Empty",
+                status = "IGNORED",
+                detail = "कोई कमांड समझ नहीं आया।",
+                isPasswordFocused = pwdFocused
+            )
             postStep(onStep, "कोई कमांड समझ नहीं आया।")
             scheduleContinuousRestart()
             return
         }
         // Poori chain khatm hone ke 400ms baad hi mic phir suno —
         // beech mein restart chain se takra jata hai.
-        executeChain(commands, onStep) { scheduleContinuousRestart() }
+        executeChain(commands, onStep, rawTop = text, nBest = nBest, audioMode = audioMode, pwdFocused = pwdFocused) {
+            scheduleContinuousRestart()
+        }
     }
 
     // ---- Floating mic bubble ----
@@ -472,7 +523,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     consecutiveNoMatchCount = 0
                     resetInactivityTimer()
                     feedbackPillManager?.showMessage("सुना: '$text'")
-                    handleSpokenTextInternal(text, onStepLog ?: {})
+                    handleSpokenTextInternal(text, onStepLog ?: {}, nBest = results)
                 }
             },
             onErrorText = { errorMsg ->
@@ -481,6 +532,16 @@ class VaaniAccessibilityService : AccessibilityService() {
                         onStepLog?.invoke("सुनने में त्रुटि: $errorMsg")
                     }
                 }
+                DebugLogStore.record(
+                    audioMode = currentAudioModeLabel(),
+                    rawTop = "",
+                    nBest = emptyList(),
+                    normalized = "",
+                    parsedCommand = "SpeechError",
+                    status = "FAILED",
+                    detail = errorMsg,
+                    isPasswordFocused = isPasswordInputFocused()
+                )
                 feedbackPillManager?.showMessage(errorMsg)
                 scheduleContinuousRestart()
             },
@@ -603,6 +664,10 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun executeChain(
         commands: List<VoiceCommand>,
         onStep: (String) -> Unit,
+        rawTop: String = "",
+        nBest: List<String> = emptyList(),
+        audioMode: String = "System",
+        pwdFocused: Boolean = false,
         onComplete: () -> Unit = {}
     ) {
         var index = 0
@@ -645,6 +710,21 @@ class VaaniAccessibilityService : AccessibilityService() {
                     lastExecutedPackage = currentForegroundPackage()
                     lastExecutedAt = SystemClock.uptimeMillis()
                 }
+                val stepStatus = when {
+                    cmd is VoiceCommand.Unknown -> "IGNORED"
+                    result.contains("✓") -> "SUCCESS"
+                    else -> "FAILED"
+                }
+                DebugLogStore.record(
+                    audioMode = audioMode,
+                    rawTop = rawTop.ifEmpty { cmd.describeHindi() },
+                    nBest = nBest,
+                    normalized = cmd.describeHindi(),
+                    parsedCommand = cmd.toString(),
+                    status = stepStatus,
+                    detail = result,
+                    isPasswordFocused = pwdFocused
+                )
                 postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
                 val delay = when (cmd) {
                     is VoiceCommand.OpenApp -> 800L
@@ -1353,10 +1433,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             cm.setTorchMode(cameraId, enable)
             if (enable) "टॉर्च चालू ✓" else "टॉर्च बंद ✓"
         } catch (e: SecurityException) {
-            // M30 finding 7 — permission deny par alag sandesh: user ko
-            // saaf pata chale ki wajah permission hai, torch kharab nahi.
-            // (MainActivity onResume mein camera permission dobara maangti hai.)
-            "कैमरे की इजाज़त नहीं है — Settings में Camera on करें"
+            "टॉर्च उपलब्ध नहीं है (${e.javaClass.simpleName})"
         } catch (e: Exception) {
             "टॉर्च बदल नहीं पाया"
         }

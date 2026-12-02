@@ -62,6 +62,8 @@ class HindiSpeechEngine(
 
     fun isCurrentlyListening(): Boolean = isListening
 
+    fun isUsingSegmentedPipe(): Boolean = segmentedSessionActive
+
     fun startListening() {
         val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context)

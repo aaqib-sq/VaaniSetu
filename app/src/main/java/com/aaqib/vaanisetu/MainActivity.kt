@@ -2,6 +2,9 @@ package com.aaqib.vaanisetu
 
 import android.Manifest
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -26,15 +29,16 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.aaqib.vaanisetu.accessibility.VaaniAccessibilityService
+import com.aaqib.vaanisetu.debug.DebugLogStore
 import com.aaqib.vaanisetu.macro.Macro
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
@@ -84,6 +88,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowGuide: LinearLayout
     private lateinit var tvRowGuideTitle: TextView
     private lateinit var tvRowGuideSub: TextView
+    private lateinit var rowDebugLog: LinearLayout
+    private lateinit var tvRowDebugLogTitle: TextView
+    private lateinit var tvRowDebugLogSub: TextView
     private lateinit var swContinuous: Switch
     private lateinit var swNumberBadges: Switch
     private lateinit var swFeedbackPill: Switch
@@ -112,15 +119,9 @@ class MainActivity : AppCompatActivity() {
         checkPermissionGate()
     }
 
-    private val cameraPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { /* Optional torch/camera permission */ }
-
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) {
-        requestCameraPermissionIfNeeded()
-    }
+    ) { /* Optional notification permission */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -130,6 +131,7 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
+        DebugLogStore.init(this)
         setContentView(R.layout.activity_main)
 
         rootLayout = findViewById(R.id.rootLayout)
@@ -174,6 +176,9 @@ class MainActivity : AppCompatActivity() {
         rowGuide = findViewById(R.id.rowGuide)
         tvRowGuideTitle = findViewById(R.id.tvRowGuideTitle)
         tvRowGuideSub = findViewById(R.id.tvRowGuideSub)
+        rowDebugLog = findViewById(R.id.rowDebugLog)
+        tvRowDebugLogTitle = findViewById(R.id.tvRowDebugLogTitle)
+        tvRowDebugLogSub = findViewById(R.id.tvRowDebugLogSub)
         swContinuous = findViewById(R.id.swContinuous)
         swNumberBadges = findViewById(R.id.swNumberBadges)
         swFeedbackPill = findViewById(R.id.swFeedbackPill)
@@ -183,6 +188,7 @@ class MainActivity : AppCompatActivity() {
 
         btnHelp.setOnClickListener { showHelpDialog() }
         rowGuide.setOnClickListener { showHelpDialog() }
+        rowDebugLog.setOnClickListener { showDebugLogDialog() }
         btnNavMic.setOnClickListener { showTab(0) }
         btnNavMacros.setOnClickListener { showTab(1) }
         btnNavSettings.setOnClickListener { showTab(2) }
@@ -232,16 +238,6 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
-        requestCameraPermissionIfNeeded()
-    }
-
-    private fun requestCameraPermissionIfNeeded() {
-        if (ContextCompat.checkSelfPermission(
-                this, Manifest.permission.CAMERA
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
     }
 
     override fun onResume() {
@@ -286,16 +282,6 @@ class MainActivity : AppCompatActivity() {
             ) {
                 VaaniAccessibilityService.toggleListeningFromExternal()
             }
-        }
-        // M30 finding 7(d) — torch command fail hua ho (camera permission
-        // deny) to app khulte hi camera permission dobara maango. Sirf tab
-        // jab system abhi bhi poochhne de (ek baar deny hua, permanent nahi)
-        // — "don't ask again" wale haal mein system khud kuch nahi dikhata.
-        if (ActivityCompat.shouldShowRequestPermissionRationale(
-                this, Manifest.permission.CAMERA
-            )
-        ) {
-            requestCameraPermissionIfNeeded()
         }
         checkPermissionGate()
     }
@@ -650,6 +636,122 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun showDebugLogDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(true)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_modal_v8)
+            setPadding(dp(20), dp(22), dp(20), dp(18))
+        }
+
+        val tvTitle = TextView(this).apply {
+            text = UiLanguage.t(this@MainActivity, "debugLogTitle")
+            textSize = 15.5f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        card.addView(tvTitle)
+
+        val logText = DebugLogStore.formatForDisplay()
+        val tvMsg = TextView(this).apply {
+            text = if (logText.isEmpty()) UiLanguage.t(this@MainActivity, "debugLogEmpty") else logText
+            textSize = 11.5f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextColor(Color.parseColor("#CBD5E1"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val msgScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            addView(tvMsg)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(320)
+            ).apply {
+                topMargin = dp(12)
+                bottomMargin = dp(16)
+            }
+        }
+        card.addView(msgScroll)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val btnClear = TextView(this).apply {
+            text = UiLanguage.t(this@MainActivity, "debugLogClear")
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#FDA4AF"))
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_btn_danger_calm)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+            setOnClickListener {
+                DebugLogStore.clear()
+                tvMsg.text = UiLanguage.t(this@MainActivity, "debugLogEmpty")
+            }
+        }
+        val btnCopy = TextView(this).apply {
+            text = UiLanguage.t(this@MainActivity, "debugLogCopy")
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#E2E8FF"))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_btn_primary_calm)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+            setOnClickListener {
+                val copyText = DebugLogStore.formatForCopy()
+                if (copyText.isNotEmpty()) {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("vaanisetu_debug_log", copyText))
+                    Toast.makeText(
+                        this@MainActivity,
+                        UiLanguage.t(this@MainActivity, "debugLogCopied"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        val btnClose = TextView(this).apply {
+            text = UiLanguage.t(this@MainActivity, "debugLogClose")
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_btn_ghost_calm)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener { dialog.dismiss() }
+        }
+        btnRow.addView(btnClear)
+        btnRow.addView(btnCopy)
+        btnRow.addView(btnClose)
+        card.addView(btnRow)
+
+        val wrapper = FrameLayout(this).apply {
+            setPadding(dp(18), 0, dp(18), 0)
+            addView(card)
+        }
+        dialog.setContentView(wrapper)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.show()
+    }
+
     // ---- UI Language ----
 
     private fun applyUiLanguage() {
@@ -665,6 +767,8 @@ class MainActivity : AppCompatActivity() {
         tvRowUiLangValue.text = UiLanguage.label(UiLanguage.get(this))
         tvRowGuideTitle.text = UiLanguage.t(this, "helpTitle")
         tvRowGuideSub.text = UiLanguage.t(this, "guideSub")
+        tvRowDebugLogTitle.text = UiLanguage.t(this, "debugLogTitle")
+        tvRowDebugLogSub.text = UiLanguage.t(this, "debugLogSub")
 
         refreshSpeechButtons()
         refreshAccessibilityStatus()

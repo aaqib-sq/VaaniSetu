@@ -1,0 +1,193 @@
+package com.aaqib.vaanisetu.debug
+
+import android.content.Context
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class DebugLogEntry(
+    val timestampMs: Long,
+    val audioMode: String,
+    val rawTop: String,
+    val nBest: List<String>,
+    val normalized: String,
+    val parsedCommand: String,
+    val status: String,
+    val detail: String,
+    val isPasswordRedacted: Boolean = false
+)
+
+/**
+ * Thread-safe singleton ring-buffer (max 100 entries) for VaaniSetu command diagnostics.
+ * - Survives process death when initialized with Context (bounded TSV file in filesDir).
+ * - Works purely in-memory in JVM unit tests when init(context) is not called.
+ * - Strictly redacts any utterance captured while a password field is focused.
+ */
+object DebugLogStore {
+
+    const val MAX_ENTRIES = 100
+    private const val FILE_NAME = "vaani_debug_log.tsv"
+    private const val REDACTED_TEXT = "[REDACTED - PASSWORD FIELD]"
+
+    private val entries = ArrayList<DebugLogEntry>()
+    private var logFile: File? = null
+
+    @Synchronized
+    fun init(context: Context) {
+        if (logFile != null) return
+        val file = File(context.applicationContext.filesDir, FILE_NAME)
+        logFile = file
+        if (file.exists()) {
+            loadFromFileLocked(file)
+        }
+    }
+
+    @Synchronized
+    fun record(
+        audioMode: String,
+        rawTop: String,
+        nBest: List<String>,
+        normalized: String,
+        parsedCommand: String,
+        status: String,
+        detail: String,
+        isPasswordFocused: Boolean = false,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
+        val safeRaw = if (isPasswordFocused) REDACTED_TEXT else rawTop
+        val safeNBest = if (isPasswordFocused) listOf(REDACTED_TEXT) else nBest.take(3)
+        val safeNorm = if (isPasswordFocused) REDACTED_TEXT else normalized
+        val safeCmd = if (isPasswordFocused) REDACTED_TEXT else parsedCommand
+
+        val entry = DebugLogEntry(
+            timestampMs = timestampMs,
+            audioMode = audioMode,
+            rawTop = safeRaw,
+            nBest = safeNBest,
+            normalized = safeNorm,
+            parsedCommand = safeCmd,
+            status = status,
+            detail = detail,
+            isPasswordRedacted = isPasswordFocused
+        )
+        entries.add(entry)
+        while (entries.size > MAX_ENTRIES) {
+            entries.removeAt(0)
+        }
+        saveToFileLocked()
+    }
+
+    @Synchronized
+    fun snapshot(): List<DebugLogEntry> = entries.toList()
+
+    @Synchronized
+    fun size(): Int = entries.size
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        try {
+            logFile?.let { if (it.exists()) it.writeText("", Charsets.UTF_8) }
+        } catch (_: Exception) {
+        }
+    }
+
+    @Synchronized
+    fun formatForDisplay(): String {
+        if (entries.isEmpty()) return ""
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+        val sb = StringBuilder()
+        // Show newest first for quick phone reading
+        for (e in entries.asReversed()) {
+            val timeStr = fmt.format(Date(e.timestampMs))
+            sb.append("[").append(timeStr).append(" | ").append(e.audioMode).append("] ")
+                .append(e.status).append("\n")
+            sb.append("  Heard: ").append(e.rawTop).append("\n")
+            if (e.nBest.size > 1) {
+                sb.append("  n-best: ").append(e.nBest.joinToString(" | ")).append("\n")
+            }
+            if (e.normalized.isNotBlank() && e.normalized != e.rawTop) {
+                sb.append("  Norm: ").append(e.normalized).append("\n")
+            }
+            sb.append("  Cmd: ").append(e.parsedCommand).append("\n")
+            if (e.detail.isNotBlank()) {
+                sb.append("  Result: ").append(e.detail).append("\n")
+            }
+            sb.append("\n")
+        }
+        return sb.toString().trimEnd()
+    }
+
+    @Synchronized
+    fun formatForCopy(): String {
+        if (entries.isEmpty()) return ""
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+        val sb = StringBuilder()
+        for (e in entries) {
+            val timeStr = fmt.format(Date(e.timestampMs))
+            sb.append(timeStr)
+                .append(" | mode=").append(e.audioMode)
+                .append(" | status=").append(e.status)
+                .append(" | heard=").append(e.rawTop)
+                .append(" | nBest=").append(e.nBest.joinToString(" / "))
+                .append(" | norm=").append(e.normalized)
+                .append(" | cmd=").append(e.parsedCommand)
+                .append(" | detail=").append(e.detail)
+                .append("\n")
+        }
+        return sb.toString().trimEnd()
+    }
+
+    private fun escapeField(s: String): String =
+        s.replace("\\", "\\\\")
+            .replace("\t", " ")
+            .replace("\n", " ")
+            .replace("\r", " ")
+
+    private fun saveToFileLocked() {
+        val file = logFile ?: return
+        try {
+            val sb = StringBuilder()
+            for (e in entries) {
+                sb.append(e.timestampMs).append('\t')
+                    .append(escapeField(e.audioMode)).append('\t')
+                    .append(escapeField(e.rawTop)).append('\t')
+                    .append(escapeField(e.nBest.joinToString("||"))).append('\t')
+                    .append(escapeField(e.normalized)).append('\t')
+                    .append(escapeField(e.parsedCommand)).append('\t')
+                    .append(escapeField(e.status)).append('\t')
+                    .append(escapeField(e.detail)).append('\t')
+                    .append(if (e.isPasswordRedacted) "1" else "0")
+                    .append('\n')
+            }
+            file.writeText(sb.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadFromFileLocked(file: File) {
+        try {
+            val lines = file.readLines(Charsets.UTF_8)
+            for (line in lines.takeLast(MAX_ENTRIES)) {
+                val cols = line.split('\t')
+                if (cols.size < 9) continue
+                val ts = cols[0].toLongOrNull() ?: continue
+                entries.add(
+                    DebugLogEntry(
+                        timestampMs = ts,
+                        audioMode = cols[1],
+                        rawTop = cols[2],
+                        nBest = if (cols[3].isEmpty()) emptyList() else cols[3].split("||"),
+                        normalized = cols[4],
+                        parsedCommand = cols[5],
+                        status = cols[6],
+                        detail = cols[7],
+                        isPasswordRedacted = cols[8] == "1"
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+}
