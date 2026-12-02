@@ -523,16 +523,8 @@ object HindiCommandParser {
         ) {
             return VoiceCommand.VolumeUnmute
         }
-        // Percent volume (M30 finding 3, rule 14) — "आवाज़ नब्बे परसेंट करो"
-        // / "वॉल्यूम 90 परसेंट" → SetVolume(90). 0-100 ke bahar ho to
-        // aage badho (Unknown) — galat number par chupchaap clamp mat karo.
-        if (containsWord(lower, "परसेंट") || containsWord(lower, "percent") ||
-            lower.contains("%")
-        ) {
-            extractPercent(lower)?.let { pct ->
-                if (pct in 0..100) return VoiceCommand.SetVolume(pct)
-            }
-        }
+        // Strict Noun-First Guard (Phase 3 / Step 1): never infer slider from number alone.
+        parsePercentOrValueCommand(rawTrimmed, lower)?.let { return it }
 
         // 2b2. "<ऐप> बंद करो / बंद कर दो / close" — dictionary YA phone mein
         // installed kisi bhi launcher app (jaise Pinterest) ka naam mile to
@@ -547,13 +539,22 @@ object HindiCommandParser {
         )
         val matchedSuffix = closeSuffixes.firstOrNull { lower.endsWith(it) }
         if (matchedSuffix != null) {
-            val before = lower.removeSuffix(matchedSuffix)
+            val afterSuffix = lower.removeSuffix(matchedSuffix)
                 .removeSuffix(" को")
                 .removeSuffix(" ko")
+                .trim()
+            val hadExplicitAppWord = afterSuffix.endsWith(" ऐप") ||
+                afterSuffix.endsWith(" एप") ||
+                afterSuffix.endsWith(" app")
+            val before = afterSuffix
                 .removeSuffix(" ऐप")
                 .removeSuffix(" एप")
                 .removeSuffix(" app")
                 .trim()
+            val foldedBefore = TextNormalizer.foldNukta(before)
+            if (foldedBefore in setOf("फोन", "phone") && !hadExplicitAppWord) {
+                return VoiceCommand.Unknown(rawTrimmed, UnknownReason.AMBIGUOUS_DEVICE_POWER)
+            }
             if (before.isNotEmpty() && !isMediaNoun(before)) {
                 val inDict = HindiDictionary.resolveAppName(before, allowContains = true) != null
                 val inInstalled = VaaniAccessibilityService.isInstalledApp(before)
@@ -642,7 +643,7 @@ object HindiCommandParser {
 
         // 4. Search-submit (rawClean se payload nikalo taaki nukta/digits/ASR-split surakshit rahen)
         val rawClean = HindiDictionary.cleanFillers(rawTrimmed)
-        Regex("(?i)^(.+?)\\s+(लिखकर|likhkar|लिख\\s+के|likh\\s+ke|टाइप\\s+करके|type\\s+karke)\\s+(सर्च|search)(\\s+(करो|karo))?$")
+        Regex("(?i)^(.+?)\\s+(लिखकर|likhkar|लिख\\s+कर|likh\\s+kar|लिख\\s+के|likh\\s+ke|टाइप\\s+करके|type\\s+karke)\\s+(सर्च|search)(\\s+(करो|karo))?$")
             .find(rawClean)?.let {
                 val query = it.groupValues[1].trim()
                 if (query.isNotEmpty()) {
@@ -821,5 +822,85 @@ object HindiCommandParser {
             }
         }
         return null
+    }
+
+    // ---- Phase 3 (Step 1): Strict Noun-First Guard ----
+
+    private val percentMarkerWords = setOf("परसेंट", "percent", "प्रतिशत", "फीसदी")
+    private val volumeNouns = setOf(
+        "आवाज", "वॉल्यूम", "वाल्यूम", "साउंड", "awaaz", "awaz", "volume", "sound"
+    )
+    private val brightnessNouns = setOf("ब्राइटनेस", "brightness")
+    private val ambiguousSettingNouns = setOf("लाइट", "रोशनी", "light", "स्क्रीन", "screen")
+    private val readOnlyNouns = setOf("बैटरी", "battery", "चार्ज", "चार्जिंग", "charging", "स्टोरेज")
+    private val nonPercentUnits = setOf(
+        "मिनट", "सेकंड", "घंटा", "घंटे", "बजे", "minute", "minutes", "min", "second", "seconds", "hour", "hours"
+    )
+    private val appTrapWords = setOf("ऐप", "एप", "app", "बूस्टर", "booster")
+    private val negationWords = setOf("मत", "mat", "नहीं", "नही", "nahi", "nahin", "don't", "dont")
+
+    private fun parsePercentOrValueCommand(rawOriginal: String, lowerNorm: String): VoiceCommand? {
+        val rawTokens = lowerNorm.split(" ").filter { it.isNotEmpty() }
+        if (rawTokens.isEmpty()) return null
+        val foldedTokens = rawTokens.map { TextNormalizer.foldNukta(it) }
+
+        val hasPercent = lowerNorm.contains("%") || foldedTokens.any { it in percentMarkerWords }
+        val hasUnitWord = foldedTokens.any { it in nonPercentUnits }
+        val hasAnySettingNoun = foldedTokens.any {
+            it in volumeNouns || it in brightnessNouns || it in ambiguousSettingNouns || it in readOnlyNouns
+        }
+        val numVal = extractPercent(lowerNorm)
+
+        // Trigger only on explicit percent marker, OR setting noun + number + non-percent unit
+        if (!hasPercent && !(hasAnySettingNoun && hasUnitWord && numVal != null)) {
+            return null
+        }
+
+        // 1. Negation check (trailing "ना"/"na" is a polite Hindi softener, NOT negation)
+        val hasNegation = foldedTokens.any { it in negationWords } ||
+            foldedTokens.dropLast(1).any { it == "ना" || it == "na" }
+        if (hasNegation) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.NEGATED)
+        }
+
+        // 2. Non-percent unit check ("आवाज़ 30 मिनट")
+        if (hasUnitWord) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.NON_PERCENT_UNIT)
+        }
+
+        // 3. App/alias trap check ("वॉल्यूम बूस्टर ऐप 30% करो")
+        if (foldedTokens.any { it in appTrapWords }) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.APP_OR_ALIAS)
+        }
+
+        // 4. Token-level noun classification
+        val hasVol = foldedTokens.any { it in volumeNouns }
+        val hasBright = foldedTokens.any { it in brightnessNouns }
+        val hasAmbiguous = foldedTokens.any { it in ambiguousSettingNouns }
+        val hasReadOnly = foldedTokens.any { it in readOnlyNouns }
+
+        if (hasReadOnly && !hasVol && !hasBright) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.READ_ONLY_NOUN)
+        }
+        if (hasAmbiguous && !hasVol && !hasBright) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.AMBIGUOUS_NOUN)
+        }
+        if ((hasVol && hasBright) || ((hasVol || hasBright) && (hasAmbiguous || hasReadOnly))) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.CONFLICTING_NOUNS)
+        }
+        if (hasBright) {
+            // Brightness setter not implemented yet — fail closed, never touch Volume
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.UNSUPPORTED_SETTING)
+        }
+        if (!hasVol) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.NO_NOUN)
+        }
+
+        // 5. Unambiguous Volume + Range check (0..100, never silent clamp)
+        val pct = numVal ?: return VoiceCommand.Unknown(rawOriginal, UnknownReason.NO_NOUN)
+        if (pct !in 0..100) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.OUT_OF_RANGE)
+        }
+        return VoiceCommand.SetVolume(pct)
     }
 }

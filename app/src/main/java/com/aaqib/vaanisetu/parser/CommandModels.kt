@@ -84,7 +84,7 @@ sealed class VoiceCommand {
     /** Tab-bar node par click — "मैसेज टैब खोलो" (tab ko tarjeeh). */
     data class ClickTab(val text: String) : VoiceCommand()
 
-    data class Unknown(val raw: String) : VoiceCommand()
+    data class Unknown(val raw: String, val reason: String = "") : VoiceCommand()
 
     /** Log aur UI mein dikhane ke liye Hindi mein bayaan. */
     fun describeHindi(): String = when (this) {
@@ -125,6 +125,19 @@ sealed class VoiceCommand {
         is ClickTab -> "\"$text\" टैब खोलो"
         is Unknown -> "समझ नहीं आया: $raw"
     }
+}
+
+object UnknownReason {
+    const val NO_NOUN = "NO_NOUN"
+    const val AMBIGUOUS_NOUN = "AMBIGUOUS_NOUN"
+    const val CONFLICTING_NOUNS = "CONFLICTING_NOUNS"
+    const val READ_ONLY_NOUN = "READ_ONLY_NOUN"
+    const val UNSUPPORTED_SETTING = "UNSUPPORTED_SETTING"
+    const val NEGATED = "NEGATED"
+    const val APP_OR_ALIAS = "APP_OR_ALIAS"
+    const val NON_PERCENT_UNIT = "NON_PERCENT_UNIT"
+    const val OUT_OF_RANGE = "OUT_OF_RANGE"
+    const val AMBIGUOUS_DEVICE_POWER = "AMBIGUOUS_DEVICE_POWER"
 }
 
 enum class ScrollDirection {
