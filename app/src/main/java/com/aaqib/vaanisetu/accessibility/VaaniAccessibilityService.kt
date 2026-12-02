@@ -431,7 +431,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             Notification.Builder(this)
         }
         val (title, text) = if (listening) {
-            "VaaniSetu is listening" to "रोकने के लिए Stop दबाएं"
+            "VaaniSetu is listening" to "रोकने के लिए टैप करें"
         } else {
             "VaaniSetu is ready" to "शुरू करने के लिए टैप करें"
         }
@@ -556,13 +556,15 @@ class VaaniAccessibilityService : AccessibilityService() {
         // B10 (M31): StopListening macro se PEHLE — system phrase hamesha jeete.
         // Sirf tab jab chain ka PEHLA step hi stop ho ("यूट्यूब खोलो और सुनना
         // बंद करो" mein pehla step YouTube chalna chahiye, isliye firstOrNull).
-        val parsed = HindiCommandParser.parseChain(text)
+        val parseRes = HindiCommandParser.parseChainWithNorm(text)
+        val parsed = parseRes.commands
+        val normLine = parseRes.normalizedText
         if (parsed.firstOrNull() is VoiceCommand.StopListening) {
             DebugLogStore.record(
                 audioMode = audioMode,
                 rawTop = text,
                 nBest = nBest,
-                normalized = trimmed,
+                normalized = normLine.ifEmpty { trimmed },
                 parsedCommand = "StopListening",
                 status = "SUCCESS",
                 detail = "सुनना बंद कर दिया ✓",
@@ -585,7 +587,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 audioMode = audioMode,
                 rawTop = text,
                 nBest = nBest,
-                normalized = trimmed,
+                normalized = normLine.ifEmpty { trimmed },
                 parsedCommand = "Empty",
                 status = "IGNORED",
                 detail = "कोई कमांड समझ नहीं आया।",
@@ -598,7 +600,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         // Poori chain khatm hone ke 400ms baad hi mic phir suno —
         // beech mein restart chain se takra jata hai.
-        executeChain(commands, onStep, rawTop = text, nBest = nBest, audioMode = audioMode, pwdFocused = pwdFocused) {
+        executeChain(commands, onStep, rawTop = text, nBest = nBest, normLine = normLine, audioMode = audioMode, pwdFocused = pwdFocused) {
             scheduleContinuousRestart()
         }
     }
@@ -826,6 +828,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         onStep: (String) -> Unit,
         rawTop: String = "",
         nBest: List<String> = emptyList(),
+        normLine: String = "",
         audioMode: String = "System",
         pwdFocused: Boolean = false,
         onComplete: () -> Unit = {}
@@ -879,7 +882,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     audioMode = audioMode,
                     rawTop = rawTop.ifEmpty { cmd.describeHindi() },
                     nBest = nBest,
-                    normalized = cmd.describeHindi(),
+                    normalized = normLine.ifEmpty { cmd.describeHindi() },
                     parsedCommand = cmd.toString(),
                     status = stepStatus,
                     detail = result,

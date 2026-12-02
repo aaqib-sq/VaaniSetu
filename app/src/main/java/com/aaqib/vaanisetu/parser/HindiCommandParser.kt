@@ -95,15 +95,31 @@ object HindiCommandParser {
         RegexOption.IGNORE_CASE
     )
 
+    data class ChainParseResult(
+        val normalizedText: String,
+        val commands: List<VoiceCommand>
+    )
+
     /** Poori boli hui line ko step-by-step commands mein todo. */
-    fun parseChain(raw: String): List<VoiceCommand> {
-        var cleaned = raw.trim().replace(Regex("\\s+"), " ")
-        if (cleaned.isEmpty()) return emptyList()
-        // "खो लो" (do alag shabd, word-boundary) → "खोलो".
-        cleaned = cleaned.replace(
-            Regex("(?i)(?<![\\p{L}0-9])खो\\s+लो(?![\\p{L}0-9])"), "खोलो"
+    fun parseChain(raw: String): List<VoiceCommand> = parseChainWithNorm(raw).commands
+
+    /**
+     * Single source of truth for both execution and DebugLogStore:
+     * returns the exact normalized string matched on alongside parsed commands,
+     * while preserving raw segment text for TypeText / search payloads.
+     */
+    fun parseChainWithNorm(raw: String): ChainParseResult {
+        val rawCollapsed = raw.trim().replace(Regex("\\s+"), " ")
+        if (rawCollapsed.isEmpty()) return ChainParseResult("", emptyList())
+        val normFull = TextNormalizer.normalizeForMatch(rawCollapsed)
+        if (normFull.isEmpty()) return ChainParseResult("", emptyList())
+        // Split rawCollapsed; rejoin "खो लो" in raw copy ONLY for chain-boundary detection
+        val rawForSplit = rawCollapsed.replace(
+            Regex("(?i)(?<![\\p{L}\\p{M}0-9])खो\\s+लो(?![\\p{L}\\p{M}0-9])"), "खोलो"
         )
-        return splitChain(cleaned).map { parseSingle(it) }
+        val segments = splitChain(rawForSplit)
+        val commands = segments.map { parseSingle(it) }
+        return ChainParseResult(normFull, commands)
     }
 
     /**
@@ -306,12 +322,13 @@ object HindiCommandParser {
         return result
     }
 
-    /** Ek step ko command mein badlo. */
+    /** Ek step ko command mein badlo (raw payload surakshit, match normalized). */
     fun parseSingle(segment: String): VoiceCommand {
-        var text = segment.trim().replace(Regex("\\s+"), " ")
-        // 0a. "थोड़ा नीचे/ऊपर" — cleanFillers SE PEHLE: "थोड़ा" khud
-        // filler hai, warna katkar "नीचे"/"ऊपर" reh jata aur scroll
-        // set mein nahi milta.
+        val rawTrimmed = segment.trim().replace(Regex("\\s+"), " ")
+        if (rawTrimmed.isEmpty()) return VoiceCommand.Unknown(segment)
+        var text = TextNormalizer.normalizeForMatch(rawTrimmed)
+        if (text.isEmpty()) return VoiceCommand.Unknown(rawTrimmed)
+        // 0a. "थोड़ा नीचे/ऊपर" — normalizeForMatch ke BAAD aur cleanFillers SE PEHLE.
         val trimmedLower = text.lowercase()
         if (trimmedLower == "थोड़ा नीचे" || trimmedLower == "थोडा नीचे") {
             return VoiceCommand.Scroll(ScrollDirection.DOWN)
@@ -623,21 +640,19 @@ object HindiCommandParser {
             return VoiceCommand.Scroll(ScrollDirection.RIGHT)
         }
 
-        // 4. Search-submit: "X लिखकर / लिख के सर्च करो" / "सर्च करो X"
+        // 4. Search-submit (rawClean se payload nikalo taaki nukta/digits/ASR-split surakshit rahen)
+        val rawClean = HindiDictionary.cleanFillers(rawTrimmed)
         Regex("(?i)^(.+?)\\s+(लिखकर|likhkar|लिख\\s+के|likh\\s+ke|टाइप\\s+करके|type\\s+karke)\\s+(सर्च|search)(\\s+(करो|karo))?$")
-            .find(text)?.let {
+            .find(rawClean)?.let {
                 val query = it.groupValues[1].trim()
                 if (query.isNotEmpty()) {
                     return VoiceCommand.TypeText(query, submitAfterType = true)
                 }
             }
-        Regex("(?i)^(सर्च|search)\\s+(करो|karo)\\s+(.+)$").find(text)?.let {
+        Regex("(?i)^(सर्च|search)\\s+(करो|karo)\\s+(.+)$").find(rawClean)?.let {
             return VoiceCommand.TypeText(it.groupValues[3].trim(), submitAfterType = true)
         }
-        // "X सर्च करो" (trailing form, B6) — "टॉम और जैरी सर्च करो" → poora
-        // query TypeText banta hai. Bina iske "X सर्च करो" ClickByText("search")
-        // ban kar query kho deta hai. "सर्च करो X" ka ulta kram hai.
-        Regex("(?i)^(.+?)\\s+(सर्च|search)\\s+(करो|karo)$").find(text)?.let {
+        Regex("(?i)^(.+?)\\s+(सर्च|search)\\s+(करो|karo)$").find(rawClean)?.let {
             val query = it.groupValues[1].trim()
             if (query.isNotEmpty()) {
                 return VoiceCommand.TypeText(query, submitAfterType = true)
@@ -646,7 +661,7 @@ object HindiCommandParser {
         if (lower == "सर्च करो" || lower == "search karo") {
             return VoiceCommand.ClickByText("सर्च")
         }
-        Regex("(?i)^(सर्च|search)\\s+(.+)$").find(text)?.let {
+        Regex("(?i)^(सर्च|search)\\s+(.+)$").find(rawClean)?.let {
             val rest = it.groupValues[2].trim()
             val restTokens = rest.split(" ")
             if (restTokens.none { token -> matchesRoot(token, clickRoots) }) {
@@ -684,12 +699,15 @@ object HindiCommandParser {
             return VoiceCommand.OpenApp(tokens.dropLast(1).joinToString(" "))
         }
 
-        // 6. Type — root pehle ya aakhir mein
+        // 6. Type — root match norm tokens par, payload rawTokens se (nukta/digits surakshit)
+        val rawTokens = normalizeDoSuffix(rawClean).split(" ").filter { it.isNotEmpty() }
         if (matchesRoot(tokens.first(), typeRoots) && tokens.size > 1) {
-            return VoiceCommand.TypeText(tokens.drop(1).joinToString(" "))
+            val payload = if (rawTokens.size > 1) rawTokens.drop(1).joinToString(" ") else tokens.drop(1).joinToString(" ")
+            return VoiceCommand.TypeText(payload)
         }
         if (tokens.size > 1 && matchesRoot(tokens.last(), typeRoots)) {
-            return VoiceCommand.TypeText(tokens.dropLast(1).joinToString(" "))
+            val payload = if (rawTokens.size > 1) rawTokens.dropLast(1).joinToString(" ") else tokens.dropLast(1).joinToString(" ")
+            return VoiceCommand.TypeText(payload)
         }
 
         // 7. Click — kahin bhi click root mile
