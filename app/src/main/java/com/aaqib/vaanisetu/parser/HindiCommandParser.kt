@@ -762,10 +762,20 @@ object HindiCommandParser {
         // Ulte kram mein — action wala shabd (jaise "भेजो") pehle mile.
         // Rule R9 guard: multi-word unknown phrase mein akela "बंद"/"band"/"close"
         // button-click par mat girao ("सुन्ना/कुछ बंद करो" galti se Close na dabaye).
+        val closeFillerTokens = setOf(
+            "करो", "कर", "दो", "दीजिए", "प्लीज़", "प्लीज", "ज़रा", "जरा",
+            "कृपया", "please", "karo", "kar", "do"
+        )
         val cleanTokens = withoutFillers.split(" ").filter { it.isNotEmpty() }
         for (token in tokens.asReversed()) {
             val canonical = HindiDictionary.buttonCanonical(token) ?: continue
-            if (canonical == "close" && cleanTokens.size > 1) continue
+            if (canonical == "close" && cleanTokens.size > 1) {
+                val hasUnrecognizedOther = cleanTokens.any { t ->
+                    val tl = t.lowercase()
+                    HindiDictionary.buttonCanonical(tl) != "close" && tl !in closeFillerTokens
+                }
+                if (hasUnrecognizedOther) continue
+            }
             return VoiceCommand.ClickByText(canonical)
         }
 

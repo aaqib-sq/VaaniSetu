@@ -86,6 +86,15 @@ class VaaniAccessibilityService : AccessibilityService() {
     private var feedbackPillManager: FeedbackPillManager? = null
     private var speechEngine: HindiSpeechEngine? = null
     private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
+    private var disambiguationNodes: List<AccessibilityNodeInfo> = emptyList()
+    private var pendingDisambigPackage: String = ""
+    private var pendingDisambigExpiresAtMs: Long = 0L
+    private val pendingDisambigTimeoutRunnable = Runnable {
+        if (disambiguationNodes.isNotEmpty()) {
+            clearDisambiguationState()
+            feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
+        }
+    }
 
     /** Continuous session chal rahi hai ya nahi (toggle se band hone tak). */
     private var listeningSessionActive = false
@@ -261,6 +270,9 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         numberedNodes = emptyList()
+        disambiguationNodes = emptyList()
+        pendingDisambigPackage = ""
+        pendingDisambigExpiresAtMs = 0L
         clearRepeatMemory()
         if (instance == this) instance = null
     }
@@ -567,6 +579,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (::mainHandler.isInitialized) {
             mainHandler.removeCallbacks(pendingTimeoutRunnable)
         }
+        clearDisambiguationState()
         DebugLogStore.record(
             audioMode = audioMode,
             rawTop = rawText,
@@ -580,6 +593,50 @@ class VaaniAccessibilityService : AccessibilityService() {
         )
         postStep(onStep, "रद्द किया ✓")
         feedbackPillManager?.showMessage("रद्द किया ✓")
+        scheduleContinuousRestart()
+    }
+
+    private fun handleDisambiguationReply(
+        idx: Int,
+        rawText: String,
+        nBest: List<String>,
+        audioMode: String,
+        onStep: (String) -> Unit
+    ) {
+        val nodes = disambiguationNodes
+        val storedPkg = pendingDisambigPackage
+        val expiresAt = pendingDisambigExpiresAtMs
+        clearDisambiguationState()
+
+        if (idx !in nodes.indices || SystemClock.uptimeMillis() > expiresAt) {
+            postStep(onStep, "समय खत्म हो गया — रद्द किया")
+            feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
+            scheduleContinuousRestart()
+            return
+        }
+        val curPkg = currentForegroundPackage().orEmpty()
+        if (storedPkg.isNotEmpty() && curPkg != storedPkg) {
+            postStep(onStep, "स्क्रीन बदल गई — रद्द किया")
+            feedbackPillManager?.showMessage("स्क्रीन बदल गई — रद्द किया")
+            scheduleContinuousRestart()
+            return
+        }
+        val chosen = nodes[idx]
+        try { chosen.refresh() } catch (_: Exception) {}
+        val res = evaluateAndClickNode("विकल्प ${idx + 1}", chosen)
+        DebugLogStore.record(
+            audioMode = audioMode,
+            rawTop = rawText,
+            nBest = nBest,
+            normalized = "विकल्प ${idx + 1}",
+            parsedCommand = "DisambigSelect(${idx + 1})",
+            status = if (res.contains("✓")) "SUCCESS" else "FAILED",
+            detail = res,
+            musicActive = isAudioMusicActive(),
+            recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
+        )
+        postStep(onStep, res)
+        feedbackPillManager?.showMessage(res)
         scheduleContinuousRestart()
     }
 
@@ -671,6 +728,19 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (parsed.firstOrNull() is VoiceCommand.CancelAction) {
             handleCancelNow(onStep, text, nBest, audioMode)
             return
+        }
+        // Precedence: if pendingDisambiguation is active, check whole-utterance reply FIRST;
+        // if user speaks any other command instead, cancel disambiguation and run the new command.
+        val activeDisambig = disambiguationNodes.isNotEmpty() &&
+            SystemClock.uptimeMillis() <= pendingDisambigExpiresAtMs
+        if (activeDisambig) {
+            val replyIdx = DisambiguationPolicy.parseReplyIndex(text, disambiguationNodes.size)
+            if (replyIdx != null) {
+                handleDisambiguationReply(replyIdx, text, nBest, audioMode, onStep)
+                return
+            } else {
+                clearDisambiguationState()
+            }
         }
         if (parsed.firstOrNull() is VoiceCommand.ConfirmAction) {
             handleConfirmNow(onStep, text, nBest, audioMode)
@@ -1084,8 +1154,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-            is VoiceCommand.ClickByText -> smartWaitForTextMatch(cmd.text) { match ->
-                done(clickResultFor(cmd.text, match))
+            is VoiceCommand.ClickByText -> smartWaitForTextCandidates(cmd.text) { candidates ->
+                done(clickResultForCandidates(cmd.text, candidates))
             }
             is VoiceCommand.ClickTab -> smartWaitForNode(
                 finder = { findTabNode(cmd.text) }
@@ -1104,23 +1174,21 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** ClickByText ke liye Smart Wait — TextMatch (node + kul matches) ke saath. */
-    private fun smartWaitForTextMatch(text: String, done: (TextMatch) -> Unit) {
+    /** ClickByText ke liye Smart Wait — sorted candidates list ke saath. */
+    private fun smartWaitForTextCandidates(text: String, done: (List<ScoredNode>) -> Unit) {
         val start = SystemClock.uptimeMillis()
-        var last: TextMatch = TextMatch(null, 0)
         fun poll() {
-            val match = try {
-                findClickableTextNode(text)
+            val list = try {
+                findClickableTextCandidates(text)
             } catch (e: Exception) {
-                TextMatch(null, 0)
+                emptyList()
             }
-            last = match
-            if (match.node != null) {
-                done(match)
+            if (list.isNotEmpty()) {
+                done(list)
                 return
             }
             if (SystemClock.uptimeMillis() - start >= 4500) {
-                done(last)
+                done(emptyList())
                 return
             }
             mainHandler.postDelayed({ poll() }, 250)
@@ -1164,6 +1232,38 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun clickResultFor(text: String, match: TextMatch): String {
         val node = match.node ?: return "\"$text\" नहीं मिला"
         return evaluateAndClickNode(text, node)
+    }
+
+    private fun clickResultForCandidates(text: String, candidates: List<ScoredNode>): String {
+        if (candidates.isEmpty()) return "\"$text\" नहीं मिला"
+        val mapped = candidates.map { s ->
+            val r = Rect()
+            s.node.getBoundsInScreen(r)
+            DisambigCandidate(s.node, s.score, r.width(), r.height(), s.top, s.left)
+        }
+        val decision = DisambiguationPolicy.evaluate(mapped)
+        if (!decision.needsDisambiguation) {
+            val top = decision.shown.firstOrNull()?.item ?: return "\"$text\" नहीं मिला"
+            return evaluateAndClickNode(text, top)
+        }
+        val shownNodes = decision.shown.map { it.item }
+        disambiguationNodes = shownNodes
+        pendingDisambigPackage = currentForegroundPackage().orEmpty()
+        pendingDisambigExpiresAtMs = SystemClock.uptimeMillis() + 10_000L
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingDisambigTimeoutRunnable)
+            mainHandler.postDelayed(pendingDisambigTimeoutRunnable, 10_000L)
+        }
+        if (::overlayManager.isInitialized) {
+            overlayManager.showNumbers(shownNodes)
+        }
+        val prompt = if (decision.overflowed) {
+            "कौन-सा? 1 से ${shownNodes.size} बोलें (${shownNodes.size}/${decision.totalTiedCount} दिख रहे)"
+        } else {
+            "कौन-सा? 1 से ${shownNodes.size} बोलें (या 'रद्द करो')"
+        }
+        feedbackPillManager?.showMessage(prompt)
+        return prompt
     }
 
     /** Har 250ms par dhoondo, max 4500ms; milte hi turant aage badho. */
@@ -1430,9 +1530,25 @@ class VaaniAccessibilityService : AccessibilityService() {
         return true
     }
 
+    private fun clearDisambiguationState() {
+        disambiguationNodes = emptyList()
+        pendingDisambigPackage = ""
+        pendingDisambigExpiresAtMs = 0L
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingDisambigTimeoutRunnable)
+        }
+        if (::overlayManager.isInitialized) overlayManager.hideNumbers()
+    }
+
     private fun hideNumbers() {
         if (::overlayManager.isInitialized) overlayManager.hideNumbers()
         numberedNodes = emptyList()
+        disambiguationNodes = emptyList()
+        pendingDisambigPackage = ""
+        pendingDisambigExpiresAtMs = 0L
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingDisambigTimeoutRunnable)
+        }
     }
 
     private fun clickNumber(cmd: VoiceCommand.ClickNumber): String {
@@ -1487,7 +1603,12 @@ class VaaniAccessibilityService : AccessibilityService() {
      * nahi banta.
      */
     private fun findClickableTextNode(rawText: String): TextMatch {
-        val root = rootInActiveWindow ?: return TextMatch(null, 0)
+        val sorted = findClickableTextCandidates(rawText)
+        return TextMatch(sorted.firstOrNull()?.node, sorted.size)
+    }
+
+    private fun findClickableTextCandidates(rawText: String): List<ScoredNode> {
+        val root = rootInActiveWindow ?: return emptyList()
         val query = rawText.trim().lowercase()
         val candidates = HindiDictionary.buttonCandidates(query)
 
@@ -1571,14 +1692,12 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (scored.isEmpty()) return TextMatch(null, 0)
-        val sorted = scored.values.sortedWith(
+        if (scored.isEmpty()) return emptyList()
+        return scored.values.sortedWith(
             compareByDescending<ScoredNode> { it.score }
                 .thenBy { it.top }
                 .thenBy { it.left }
         )
-        // Barabar score par bhi sabse upar wala (shirsh) chuno.
-        return TextMatch(sorted[0].node, sorted.size)
     }
 
     /**
@@ -1737,12 +1856,28 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (!node.isFocused) {
             node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
-        val initialSnap = snapshotForNode(node)
-        val initialExisting = TextInputPolicy.resolveExistingText(initialSnap)
-        val combined = TextInputPolicy.computeCombinedText(initialExisting, cmd.text, initialSnap.selectionStart)
-        performWriteToNode(node, combined, cmd.text)
+        // Readiness poll (up to 4x100ms) for animating fields like YouTube cold search
+        fun attemptWrite(attempt: Int) {
+            val readyNode = findEditableNode()?.also { try { it.refresh() } catch (_: Exception) {} } ?: node
+            if ((!readyNode.isEnabled || !readyNode.isVisibleToUser) && attempt < 3) {
+                mainHandler.postDelayed({ attemptWrite(attempt + 1) }, 100)
+                return
+            }
+            val initialSnap = snapshotForNode(readyNode)
+            val initialExisting = TextInputPolicy.resolveExistingText(initialSnap)
+            DebugLogStore.record(
+                audioMode = "System",
+                rawTop = cmd.text,
+                nBest = emptyList(),
+                normalized = "hint=${initialSnap.hintText}|isHint=${initialSnap.isShowingHintText}|sel=${initialSnap.selectionStart}|txt=${initialSnap.text}",
+                parsedCommand = "TextFieldDiag",
+                status = "WARN",
+                detail = "pkg=${currentForegroundPackage().orEmpty()}"
+            )
+            val combined = TextInputPolicy.computeCombinedText(initialExisting, cmd.text, initialSnap.selectionStart)
+            performWriteToNode(readyNode, combined, cmd.text)
 
-        mainHandler.postDelayed({
+            mainHandler.postDelayed({
             val fresh1 = findEditableNode()?.also { try { it.refresh() } catch (_: Exception) {} }
             val after1 = if (fresh1 != null) TextInputPolicy.resolveExistingText(snapshotForNode(fresh1)) else ""
             if (fresh1 != null && TextInputPolicy.didTextLand(after1, cmd.text)) {
@@ -1767,8 +1902,10 @@ class VaaniAccessibilityService : AccessibilityService() {
                 } else {
                     done("लिख नहीं पाया")
                 }
-            }, 180)
+            }, 220)
         }, 220)
+        }
+        attemptWrite(0)
     }
 
     private fun typeInto(node: AccessibilityNodeInfo?, cmd: VoiceCommand.TypeText): String {

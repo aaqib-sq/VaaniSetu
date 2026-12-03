@@ -82,10 +82,7 @@ class HindiSpeechEngine(
 
     fun activeRecognizerSummary(): String {
         return try {
-            stoppingIntentionally = false
-        pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingRetryRunnable = null
-        val engineId = SpeechEngineConfig.getEngineId(context)
+            val engineId = SpeechEngineConfig.getEngineId(context)
             if (engineId.startsWith("component:")) {
                 val pkg = ComponentName.unflattenFromString(engineId.removePrefix("component:"))?.packageName ?: engineId
                 val ver = try { context.packageManager.getPackageInfo(pkg, 0).versionName ?: "?" } catch (_: Exception) { "?" }
