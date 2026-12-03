@@ -1727,8 +1727,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                 val words = label.split(Regex("\\s+"))
                 for (word in words + label) {
                     for (candidate in candidates) {
-                        val score = PhoneticNormalizer.similarity(word, candidate) * 100.0
-                        if (score >= 72.0) {
+                        val score = TextMatchPolicy.phoneticScoreOrNull(word, candidate)
+                        if (score != null) {
                             consider(node, score)
                         }
                     }
