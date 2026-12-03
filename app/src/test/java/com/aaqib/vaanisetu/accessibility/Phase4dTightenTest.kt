@@ -32,9 +32,9 @@ class Phase4dTightenTest {
         assertEquals("नीचे स्क्रॉल करो", TextNormalizer.normalizeForMatch("नीचे एससीरोल करो"))
         assertEquals(
             VoiceCommand.Scroll(ScrollDirection.DOWN),
-            HindiCommandParser.parse("नीचे एससीरोल करो")
+            HindiCommandParser.parseSingle("नीचे एससीरोल करो")
         )
         assertEquals("दोहराओ", TextNormalizer.normalizeForMatch("दोहराव"))
-        assertEquals(VoiceCommand.RepeatLast, HindiCommandParser.parse("दोहराव"))
+        assertEquals(VoiceCommand.RepeatLast, HindiCommandParser.parseSingle("दोहराव"))
     }
 }
