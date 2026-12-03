@@ -242,11 +242,14 @@ object HindiDictionary {
                 if (containsWord(lower, canonical)) return canonical to canonical
             }
         }
-        // 3. Phonetic best match (~72%+)
+        // 3. Phonetic best match: bare utterance (allowContains=false) uses strict 0.88
+        //    and skips short <=3-char aliases ("कैम"/"cam") so "कम"/"काम"/"कमरा" never open Camera.
+        val minScore = if (allowContains) 0.72 else 0.88
         var best: Pair<String, String>? = null
-        var bestScore = 0.72
+        var bestScore = minScore
         for ((canonical, aliases) in appAliases) {
             for (candidate in aliases + canonical) {
+                if (!allowContains && candidate.length <= 3) continue
                 val score = PhoneticNormalizer.similarity(lower, candidate)
                 if (score >= bestScore) {
                     bestScore = score

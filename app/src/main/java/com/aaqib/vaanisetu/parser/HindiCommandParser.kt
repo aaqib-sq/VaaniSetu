@@ -379,7 +379,8 @@ object HindiCommandParser {
                 "फिर से वही करो", "again", "repeat", "do it again",
                 "phir se", "phir se karo", "dobara", "ek baar phir", "vahi phir se",
                 "फिर से दबाओ", "दोबारा दबाओ", "फिर से दबा", "दोबारा दबा",
-                "phir se dabao", "dobara dabao"
+                "phir se dabao", "dobara dabao",
+                "दोहराओ", "दोहरा", "dohrao"
             )
         ) {
             return VoiceCommand.RepeatLast

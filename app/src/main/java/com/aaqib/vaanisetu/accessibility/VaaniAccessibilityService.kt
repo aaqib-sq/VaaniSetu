@@ -169,15 +169,33 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Atomic repeat stale hai ya nahi — package badla ho to stale. */
+    private fun isSafeRepeatableCommand(cmd: VoiceCommand, wasDirectClick: Boolean = true): Boolean = when (cmd) {
+        is VoiceCommand.Scroll,
+        VoiceCommand.VolumeUp,
+        VoiceCommand.VolumeDown,
+        VoiceCommand.VolumeMute,
+        VoiceCommand.VolumeUnmute,
+        is VoiceCommand.SetVolume,
+        VoiceCommand.NavigateBack,
+        is VoiceCommand.ToggleTorch,
+        VoiceCommand.OpenNotifications,
+        VoiceCommand.OpenQuickSettings -> true
+        is VoiceCommand.ClickByText -> wasDirectClick &&
+            cmd.text.trim().lowercase() !in setOf("send", "भेजें", "भेजो", "सेंड")
+        else -> false
+    }
+
+    /** Atomic repeat stale hai ya nahi — package badla ho ya 60s beet gaye hon to stale. */
     private fun isAtomicRepeatStale(): Boolean {
+        if (lastExecutedAt > 0L && (SystemClock.uptimeMillis() - lastExecutedAt) > 60_000L) return true
         val stored = lastExecutedPackage ?: return false
         val current = currentForegroundPackage() ?: return false
         return stored != current
     }
 
-    /** Chain repeat stale hai ya nahi — package badla ho to stale. */
+    /** Chain repeat stale hai ya nahi — package badla ho ya 60s beet gaye hon to stale. */
     private fun isChainRepeatStale(): Boolean {
+        if (lastChainAt > 0L && (SystemClock.uptimeMillis() - lastChainAt) > 60_000L) return true
         val stored = lastChainPackage ?: return false
         val current = currentForegroundPackage() ?: return false
         return stored != current
@@ -206,6 +224,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private var pendingConfirmation: PendingConfirmation? = null
     private var chainCancelled = false
+    private var lastClickWasDirect = false
     private val pendingTimeoutRunnable = Runnable {
         if (pendingConfirmation != null) {
             pendingConfirmation = null
@@ -227,6 +246,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Disambiguation ("Which one?") badges active hon to unhe 40-badge se kabhi overwrite mat karo.
+        if (disambiguationNodes.isNotEmpty()) return
         // Number overlay band ho to koi processing nahi — battery bachao.
         if (!::overlayManager.isInitialized || !overlayManager.isShowing()) return
         // Screen badle aur number dikh rahe hon to badge naye screen par refresh karo.
@@ -712,7 +733,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         // "बंद करो" / "रोको" bola — matlab sunna band karo, Home nahi.
         val trimmed = text.trim().lowercase()
         if (listeningSessionActive && trimmed in setOf(
-                "बंद करो", "रोको", "band karo", "बंद", "stop", "स्टॉप"
+                "रोको", "stop", "स्टॉप"
             )
         ) {
             DebugLogStore.record(
@@ -1083,16 +1104,13 @@ class VaaniAccessibilityService : AccessibilityService() {
             if (index >= commands.size) {
                 // "फिर से पूरा" ke liye — sirf asal steps yaad rakho
                 // (StopListening / Repeat / Unknown dobara nahi chalte).
-                val replayable = commands.filter {
-                    it !is VoiceCommand.StopListening &&
-                        it !is VoiceCommand.RepeatLast &&
-                        it !is VoiceCommand.RepeatChain &&
-                        it !is VoiceCommand.Unknown
-                }
-                if (replayable.isNotEmpty()) {
-                    lastExecutedChain = replayable
+                val allStepsSafe = commands.isNotEmpty() && commands.all { isSafeRepeatableCommand(it, wasDirectClick = true) }
+                if (allStepsSafe) {
+                    lastExecutedChain = commands
                     lastChainPackage = currentForegroundPackage()
                     lastChainAt = SystemClock.uptimeMillis()
+                } else {
+                    lastExecutedChain = null
                 }
                 postStep(onStep, "सभी स्टेप पूरे ✓")
                 feedbackPillManager?.showMessage(
@@ -1108,12 +1126,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 // "फिर से" ke liye — sirf kaamyaab step yaad rakho; fail hua
                 // step dobara nahi hota, StopListening kabhi dobara nahi hota.
                 // B11 (M31): package + time bhi yaad rakho (stale repeat se bacho).
-                if (cmd !is VoiceCommand.StopListening &&
-                    cmd !is VoiceCommand.RepeatLast &&
-                    cmd !is VoiceCommand.RepeatChain &&
-                    cmd !is VoiceCommand.Unknown &&
-                    result.contains("✓")
-                ) {
+                if (result.contains("✓") && isSafeRepeatableCommand(cmd, lastClickWasDirect)) {
                     lastExecutedCommand = cmd
                     lastExecutedPackage = currentForegroundPackage()
                     lastExecutedAt = SystemClock.uptimeMillis()
@@ -1232,6 +1245,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             ScreenSafetyPolicy.isFinancialPackage(snap.packageName)
         val label = nodeLabel(node).ifEmpty { displayLabel }
         val resId = node.viewIdResourceName?.toString().orEmpty()
+        lastClickWasDirect = false
         return when (ScreenSafetyPolicy.classifyButtonNode(label, resId, sensitiveOrFin)) {
             ButtonSafety.BLOCKED -> "सुरक्षा के लिए पैसे/पासवर्ड स्क्रीन पर यह काम बंद है"
             ButtonSafety.REQUIRES_CONFIRMATION -> {
@@ -1249,7 +1263,12 @@ class VaaniAccessibilityService : AccessibilityService() {
                 "\"$label\" के लिए पुष्टि चाहिए ('पक्का करो' / 'रद्द करो')"
             }
             ButtonSafety.ALLOW_DIRECT -> {
-                if (clickNode(node)) "\"$displayLabel\" दबा दिया ✓" else "\"$displayLabel\" नहीं मिला"
+                if (clickNode(node)) {
+                    lastClickWasDirect = true
+                    "\"$displayLabel\" दबा दिया ✓"
+                } else {
+                    "\"$displayLabel\" नहीं मिला"
+                }
             }
         }
     }
