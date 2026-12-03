@@ -628,7 +628,7 @@ object HindiCommandParser {
         // "swipe down" = Scroll(DOWN), "swipe up" = Scroll(UP) (alias, alag
         // command nahi). "Swipe forwards/backwards" = next/previous reel.
         if (lower in setOf(
-                "नीचे जाओ", "नीचे स्क्रॉल", "नीचे खिसकाओ", "थोड़ा नीचे",
+                "नीचे जाओ", "नीचे स्क्रॉल", "नीचे स्क्रॉल करो", "नीचे खिसकाओ", "थोड़ा नीचे",
                 "स्क्रॉल डाउन", "अगली रील", "अगला शॉर्ट", "आगे स्वाइप करो",
                 "scroll down", "neeche jao", "neeche khiskao", "next reel", "next short",
                 "swipe down", "नीचे स्वाइप करो", "स्वाइप डाउन",
@@ -638,7 +638,7 @@ object HindiCommandParser {
             return VoiceCommand.Scroll(ScrollDirection.DOWN)
         }
         if (lower in setOf(
-                "ऊपर जाओ", "ऊपर स्क्रॉल", "ऊपर खिसकाओ", "थोड़ा ऊपर",
+                "ऊपर जाओ", "ऊपर स्क्रॉल", "ऊपर स्क्रॉल करो", "ऊपर खिसकाओ", "थोड़ा ऊपर",
                 "स्क्रॉल अप", "पिछली रील", "पिछला शॉर्ट",
                 "scroll up", "upar jao", "upar khiskao", "previous reel", "previous short",
                 "swipe up", "ऊपर स्वाइप करो", "स्वाइप अप",
