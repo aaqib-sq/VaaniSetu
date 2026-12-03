@@ -760,10 +760,13 @@ object HindiCommandParser {
             return VoiceCommand.ClickByText(it)
         }
         // Ulte kram mein — action wala shabd (jaise "भेजो") pehle mile.
+        // Rule R9 guard: multi-word unknown phrase mein akela "बंद"/"band"/"close"
+        // button-click par mat girao ("सुन्ना/कुछ बंद करो" galti se Close na dabaye).
+        val cleanTokens = withoutFillers.split(" ").filter { it.isNotEmpty() }
         for (token in tokens.asReversed()) {
-            HindiDictionary.buttonCanonical(token)?.let {
-                return VoiceCommand.ClickByText(it)
-            }
+            val canonical = HindiDictionary.buttonCanonical(token) ?: continue
+            if (canonical == "close" && cleanTokens.size > 1) continue
+            return VoiceCommand.ClickByText(canonical)
         }
 
         return VoiceCommand.Unknown(text)

@@ -1098,7 +1098,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             is VoiceCommand.TypeText -> smartWaitForNode(
                 finder = { findEditableNode() }
             ) { node ->
-                done(typeInto(node, cmd))
+                typeIntoAsync(node, cmd, done)
             }
             else -> done(executeOneSync(cmd))
         }
@@ -1675,6 +1675,102 @@ class VaaniAccessibilityService : AccessibilityService() {
      * ACTION_SET_TEXT se replace karna data-loss ho sakta hai — us haal mein
      * clipboard+paste se cursor par insert karo (safe).
      */
+    private fun snapshotForNode(node: AccessibilityNodeInfo): TextFieldSnapshot {
+        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            node.hintText?.toString()
+        } else null
+        val isHint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            node.isShowingHintText
+        } else false
+        return TextFieldSnapshot(
+            text = node.text?.toString(),
+            hintText = hint,
+            contentDescription = node.contentDescription?.toString(),
+            isShowingHintText = isHint,
+            selectionStart = node.textSelectionStart,
+            isPassword = node.isPassword
+        )
+    }
+
+    private fun performWriteToNode(node: AccessibilityNodeInfo, fullText: String, insertionOnly: String): Boolean {
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, fullText)
+        }
+        if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
+
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val previousClip = try { clipboard?.primaryClip } catch (_: Exception) { null }
+        return try {
+            clipboard?.setPrimaryClip(ClipData.newPlainText("vaanisetu", insertionOnly))
+            val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            if (previousClip != null && ::mainHandler.isInitialized) {
+                mainHandler.postDelayed({
+                    try { clipboard?.setPrimaryClip(previousClip) } catch (_: Exception) {}
+                }, 250)
+            }
+            pasted
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Phase 4b async TypeText:
+     * 1. Dual hint check via TextInputPolicy (fixes YouTube/WhatsApp/Gemini hint concatenation).
+     * 2. Re-reads a FRESH node (findEditableNode + refresh) after 220ms before any retry.
+     * 3. Never double-types if didTextLand() is true; at most ONE retry; never submits unverified text.
+     */
+    private fun typeIntoAsync(
+        node: AccessibilityNodeInfo?,
+        cmd: VoiceCommand.TypeText,
+        done: (String) -> Unit
+    ) {
+        if (node == null) {
+            done("लिखने की जगह नहीं मिली")
+            return
+        }
+        if (node.isPassword) {
+            done("पासवर्ड फील्ड में टाइप नहीं करता")
+            return
+        }
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!node.isFocused) {
+            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        val initialSnap = snapshotForNode(node)
+        val initialExisting = TextInputPolicy.resolveExistingText(initialSnap)
+        val combined = TextInputPolicy.computeCombinedText(initialExisting, cmd.text, initialSnap.selectionStart)
+        performWriteToNode(node, combined, cmd.text)
+
+        mainHandler.postDelayed({
+            val fresh1 = findEditableNode()?.also { try { it.refresh() } catch (_: Exception) {} }
+            val after1 = if (fresh1 != null) TextInputPolicy.resolveExistingText(snapshotForNode(fresh1)) else ""
+            if (fresh1 != null && TextInputPolicy.didTextLand(after1, cmd.text)) {
+                done(submitAfterType(fresh1, cmd))
+                return@postDelayed
+            }
+            val retryTarget = fresh1 ?: node
+            val freshSnap = snapshotForNode(retryTarget)
+            val retryText = TextInputPolicy.computeRetryText(
+                initialExisting = initialExisting,
+                freshResolvedAfter = after1,
+                insertion = cmd.text,
+                freshSelectionStart = freshSnap.selectionStart
+            )
+            performWriteToNode(retryTarget, retryText, cmd.text)
+
+            mainHandler.postDelayed({
+                val fresh2 = findEditableNode()?.also { try { it.refresh() } catch (_: Exception) {} }
+                val after2 = if (fresh2 != null) TextInputPolicy.resolveExistingText(snapshotForNode(fresh2)) else ""
+                if (fresh2 != null && TextInputPolicy.didTextLand(after2, cmd.text)) {
+                    done(submitAfterType(fresh2, cmd))
+                } else {
+                    done("लिख नहीं पाया")
+                }
+            }, 180)
+        }, 220)
+    }
+
     private fun typeInto(node: AccessibilityNodeInfo?, cmd: VoiceCommand.TypeText): String {
         if (node == null) return "लिखने की जगह नहीं मिली"
         if (node.isPassword) return "पासवर्ड फील्ड में टाइप नहीं करता"

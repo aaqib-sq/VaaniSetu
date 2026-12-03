@@ -33,7 +33,9 @@ object TextNormalizer {
         RejoinRule(Regex("(?i)(?<![\\p{L}\\p{M}0-9])ब्राइट\\s+नेस(?![\\p{L}\\p{M}0-9])"), "ब्राइटनेस"),
         RejoinRule(Regex("(?i)(?<![\\p{L}\\p{M}0-9])फ्लैश\\s+लाइट(?![\\p{L}\\p{M}0-9])"), "फ्लैशलाइट"),
         RejoinRule(Regex("(?i)(?<![\\p{L}\\p{M}0-9])टरच(?![\\p{L}\\p{M}0-9])"), "टॉर्च"),
-        RejoinRule(Regex("(?i)(?<![\\p{L}\\p{M}0-9])थोडा(?![\\p{L}\\p{M}0-9])"), "थोड़ा")
+        RejoinRule(Regex("(?i)(?<![\\p{L}\\p{M}0-9])थोडा(?![\\p{L}\\p{M}0-9])"), "थोड़ा"),
+        RejoinRule(Regex("(?i)(?<![\\p{L}\\p{M}0-9])(सुन्ना|सुंना|सूनना|सुन\\s+ना)(?![\\p{L}\\p{M}0-9])"), "सुनना"),
+        RejoinRule(Regex("(?i)(?<![\\p{L}\\p{M}0-9])(रदद|रद)(?![\\p{L}\\p{M}0-9])"), "रद्द")
     )
 
     private val zwjRegex = Regex("[\\u200C\\u200D\\uFEFF]")

@@ -32,6 +32,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Automatically falls back to standard single-shot SpeechRecognizer on older Android
  * or if a specific RecognitionService does not support segmented audio pipes.
  */
+object SpeechErrorPolicy {
+    fun shouldSuppressClientError(error: Int, stoppingIntentionally: Boolean): Boolean {
+        return stoppingIntentionally && error == SpeechRecognizer.ERROR_CLIENT
+    }
+}
+
 class HindiSpeechEngine(
     private val context: Context,
     private val onListeningChanged: (Boolean) -> Unit,
@@ -61,6 +67,8 @@ class HindiSpeechEngine(
     private var pipeWriteFd: ParcelFileDescriptor? = null
 
     private var recoverRetryCount = 0
+    @Volatile private var stoppingIntentionally = false
+    private var pendingRetryRunnable: Runnable? = null
     private val opRing = ArrayDeque<String>(6)
 
     private fun traceOp(op: String) {
@@ -74,7 +82,10 @@ class HindiSpeechEngine(
 
     fun activeRecognizerSummary(): String {
         return try {
-            val engineId = SpeechEngineConfig.getEngineId(context)
+            stoppingIntentionally = false
+        pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRetryRunnable = null
+        val engineId = SpeechEngineConfig.getEngineId(context)
             if (engineId.startsWith("component:")) {
                 val pkg = ComponentName.unflattenFromString(engineId.removePrefix("component:"))?.packageName ?: engineId
                 val ver = try { context.packageManager.getPackageInfo(pkg, 0).versionName ?: "?" } catch (_: Exception) { "?" }
@@ -116,6 +127,9 @@ class HindiSpeechEngine(
             return
         }
 
+        stoppingIntentionally = false
+        pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRetryRunnable = null
         val engineId = SpeechEngineConfig.getEngineId(context)
         val languageMode = SpeechEngineConfig.getLanguageMode(context)
         ensureRecognizer(engineId)
@@ -207,6 +221,9 @@ class HindiSpeechEngine(
     }
 
     fun stopListening() {
+        stoppingIntentionally = true
+        pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRetryRunnable = null
         val wasListening = isListening || segmentedSessionActive
         isListening = false
         segmentedSessionActive = false
@@ -222,6 +239,9 @@ class HindiSpeechEngine(
     }
 
     fun destroy() {
+        stoppingIntentionally = true
+        pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRetryRunnable = null
         traceOp("destroy")
         isListening = false
         segmentedSessionActive = false
@@ -380,6 +400,13 @@ class HindiSpeechEngine(
 
                 override fun onError(error: Int) {
                     traceOp("onError($error)")
+                    if (SpeechErrorPolicy.shouldSuppressClientError(error, stoppingIntentionally)) {
+                        closeAudioPipe()
+                        segmentedSessionActive = false
+                        isListening = false
+                        onListeningChanged(false)
+                        return
+                    }
                     val wasSegmented = segmentedSessionActive
                     lastErrorWasSegmented = wasSegmented
                     lastErrorGotSegment = gotAnySegmentInSession
@@ -420,11 +447,13 @@ class HindiSpeechEngine(
                             recoverRetryCount++
                             try { recognizer?.destroy() } catch (_: Exception) {}
                             recognizer = null
-                            mainHandler.postDelayed({
-                                if (onShouldRecover?.invoke() == true) {
+                            val r = Runnable {
+                                if (!stoppingIntentionally && onShouldRecover?.invoke() == true) {
                                     startListening()
                                 }
-                            }, 350)
+                            }
+                            pendingRetryRunnable = r
+                            mainHandler.postDelayed(r, 350)
                         }
                     }
                 }
