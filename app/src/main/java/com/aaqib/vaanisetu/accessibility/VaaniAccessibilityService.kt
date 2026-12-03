@@ -100,6 +100,19 @@ class VaaniAccessibilityService : AccessibilityService() {
     private var listeningSessionActive = false
 
     /** 30-second Auto-Sleep Inactivity Watchdog (Voice Access style). */
+    private val continuousRestartRunnable = Runnable {
+        if (!listeningSessionActive) return@Runnable
+        if (!isContinuousEnabled(this)) {
+            stopListeningSession()
+            return@Runnable
+        }
+        try {
+            ensureEngine().startListening()
+        } catch (_: Exception) {
+            stopListeningSession()
+        }
+    }
+
     private val inactivityStopRunnable = Runnable {
         if (listeningSessionActive) {
             stopListeningSession()
@@ -734,9 +747,17 @@ class VaaniAccessibilityService : AccessibilityService() {
         val activeDisambig = disambiguationNodes.isNotEmpty() &&
             SystemClock.uptimeMillis() <= pendingDisambigExpiresAtMs
         if (activeDisambig) {
-            val replyIdx = DisambiguationPolicy.parseReplyIndex(text, disambiguationNodes.size)
-            if (replyIdx != null) {
-                handleDisambiguationReply(replyIdx, text, nBest, audioMode, onStep)
+            val anyNum = DisambiguationPolicy.parseNumberOrReply(text)
+            if (anyNum != null) {
+                val replyIdx = if (anyNum == -1) disambiguationNodes.size - 1 else anyNum - 1
+                if (replyIdx in disambiguationNodes.indices) {
+                    handleDisambiguationReply(replyIdx, text, nBest, audioMode, onStep)
+                } else {
+                    val msg = "सिर्फ़ 1 से ${disambiguationNodes.size} बोलें (या 'रद्द करो')"
+                    postStep(onStep, msg)
+                    feedbackPillManager?.showMessage(msg)
+                    scheduleContinuousRestart()
+                }
                 return
             } else {
                 clearDisambiguationState()
@@ -932,6 +953,15 @@ class VaaniAccessibilityService : AccessibilityService() {
                     recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
                 )
                 feedbackPillManager?.showMessage("माइक से आवाज़ नहीं आ रही (Mic चेक करें)")
+            },
+            onSegmentedSessionEnded = {
+                if (listeningSessionActive) {
+                    if (isContinuousEnabled(this)) {
+                        scheduleContinuousRestart()
+                    } else {
+                        stopListeningSession()
+                    }
+                }
             }
         )
         speechEngine = engine
@@ -1025,15 +1055,10 @@ class VaaniAccessibilityService : AccessibilityService() {
         if (!listeningSessionActive) return
         if (!isContinuousEnabled(this)) return
         if (consecutiveNoMatchCount >= 6) return
-        mainHandler.postDelayed({
-            if (!listeningSessionActive) return@postDelayed
-            if (!isContinuousEnabled(this)) return@postDelayed
-            try {
-                ensureEngine().startListening()
-            } catch (e: Exception) {
-                stopListeningSession()
-            }
-        }, 400)
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(continuousRestartRunnable)
+            mainHandler.postDelayed(continuousRestartRunnable, 400)
+        }
     }
 
     // ---- Chain execution (smart delay + smart wait) ----
@@ -1807,7 +1832,8 @@ class VaaniAccessibilityService : AccessibilityService() {
             contentDescription = node.contentDescription?.toString(),
             isShowingHintText = isHint,
             selectionStart = node.textSelectionStart,
-            isPassword = node.isPassword
+            isPassword = node.isPassword,
+            packageName = node.packageName?.toString() ?: currentForegroundPackage().orEmpty()
         )
     }
 
@@ -1859,7 +1885,9 @@ class VaaniAccessibilityService : AccessibilityService() {
         // Readiness poll (up to 4x100ms) for animating fields like YouTube cold search
         fun attemptWrite(attempt: Int) {
             val readyNode = findEditableNode()?.also { try { it.refresh() } catch (_: Exception) {} } ?: node
-            if ((!readyNode.isEnabled || !readyNode.isVisibleToUser) && attempt < 3) {
+            val initializing = !readyNode.isEnabled || !readyNode.isVisibleToUser ||
+                (readyNode.text == null && !readyNode.isFocused)
+            if (initializing && attempt < 4) {
                 mainHandler.postDelayed({ attemptWrite(attempt + 1) }, 100)
                 return
             }

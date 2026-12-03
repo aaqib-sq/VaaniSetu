@@ -48,7 +48,8 @@ class HindiSpeechEngine(
     private val onErrorCode: ((Int) -> Unit)? = null,
     private val onShouldRecover: (() -> Boolean)? = null,
     private val onPipeReadError: ((Int) -> Unit)? = null,
-    private val onZeroAudioStreak: (() -> Unit)? = null
+    private val onZeroAudioStreak: (() -> Unit)? = null,
+    private val onSegmentedSessionEnded: (() -> Unit)? = null
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -491,6 +492,9 @@ class HindiSpeechEngine(
                     segmentedSessionActive = false
                     isListening = false
                     onListeningChanged(false)
+                    if (!stoppingIntentionally) {
+                        onSegmentedSessionEnded?.invoke()
+                    }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {

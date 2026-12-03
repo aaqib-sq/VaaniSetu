@@ -6,7 +6,8 @@ data class TextFieldSnapshot(
     val contentDescription: String? = null,
     val isShowingHintText: Boolean = false,
     val selectionStart: Int = -1,
-    val isPassword: Boolean = false
+    val isPassword: Boolean = false,
+    val packageName: String = ""
 )
 
 object TextInputPolicy {
@@ -26,6 +27,16 @@ object TextInputPolicy {
             return ""
         }
         if (!snapshot.contentDescription.isNullOrEmpty() && raw == snapshot.contentDescription && snapshot.selectionStart <= 0) {
+            return ""
+        }
+        // F54-proven WhatsApp custom chat box: hintText=null, isShowingHintText=false, sel=-1, txt="Message".
+        // Accepted edge: an unfocused draft literally equal to "Message" inside WhatsApp is treated as placeholder.
+        val pkg = snapshot.packageName.lowercase()
+        if ((pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") &&
+            snapshot.hintText.isNullOrEmpty() &&
+            snapshot.selectionStart == -1 &&
+            raw.trim().equals("message", ignoreCase = true)
+        ) {
             return ""
         }
         return raw
