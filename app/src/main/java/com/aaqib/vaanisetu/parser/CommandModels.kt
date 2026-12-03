@@ -17,6 +17,7 @@ sealed class VoiceCommand {
     data class TypeText(val text: String, val submitAfterType: Boolean = false) : VoiceCommand()
 
     data class Scroll(val direction: ScrollDirection) : VoiceCommand()
+    data class Swipe(val direction: ScrollDirection) : VoiceCommand()
 
     object ShowNumbers : VoiceCommand()
 
@@ -103,6 +104,12 @@ sealed class VoiceCommand {
             ScrollDirection.UP -> "ऊपर स्क्रॉल करो"
             ScrollDirection.LEFT -> "बाएं स्क्रॉल करो"
             ScrollDirection.RIGHT -> "दाएं स्क्रॉल करो"
+        }
+        is Swipe -> when (direction) {
+            ScrollDirection.DOWN -> "नीचे स्वाइप करो"
+            ScrollDirection.UP -> "ऊपर स्वाइप करो"
+            ScrollDirection.LEFT -> "बाएं स्वाइप करो"
+            ScrollDirection.RIGHT -> "दाएं स्वाइप करो"
         }
         ShowNumbers -> "नंबर दिखाओ"
         HideNumbers -> "नंबर छिपाओ"

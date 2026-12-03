@@ -623,15 +623,26 @@ object HindiCommandParser {
             return VoiceCommand.SelectAllText
         }
 
-        // 3. Scroll up / down / left / right + Reels/Shorts swipe phrases.
-        // M30 finding 4 (Voice Access): scroll aur swipe EK hi action hain —
-        // "swipe down" = Scroll(DOWN), "swipe up" = Scroll(UP) (alias, alag
-        // command nahi). "Swipe forwards/backwards" = next/previous reel.
+        // 3. Scroll vs Swipe (Phase 5 Batch 1):
+        // - Swipe = finger direction ("नीचे स्वाइप करो" -> finger DOWN)
+        // - Scroll = content/viewport direction ("नीचे स्क्रॉल करो" -> finger UP)
+        // - Reels/Shorts forward/backward ("अगली रील", "आगे स्वाइप", "swipe forward") -> Scroll(DOWN/UP)
+        if (lower in setOf("नीचे स्वाइप करो", "स्वाइप डाउन", "swipe down")) {
+            return VoiceCommand.Swipe(ScrollDirection.DOWN)
+        }
+        if (lower in setOf("ऊपर स्वाइप करो", "स्वाइप अप", "swipe up")) {
+            return VoiceCommand.Swipe(ScrollDirection.UP)
+        }
+        if (lower in setOf("बाएं स्वाइप करो", "लेफ्ट स्वाइप", "swipe left", "left swipe", "स्वाइप लेफ्ट")) {
+            return VoiceCommand.Swipe(ScrollDirection.LEFT)
+        }
+        if (lower in setOf("दाएं स्वाइप करो", "राइट स्वाइप", "swipe right", "right swipe", "स्वाइप राइट")) {
+            return VoiceCommand.Swipe(ScrollDirection.RIGHT)
+        }
         if (lower in setOf(
                 "नीचे जाओ", "नीचे स्क्रॉल", "नीचे स्क्रॉल करो", "नीचे खिसकाओ", "थोड़ा नीचे",
                 "स्क्रॉल डाउन", "अगली रील", "अगला शॉर्ट", "आगे स्वाइप करो",
                 "scroll down", "neeche jao", "neeche khiskao", "next reel", "next short",
-                "swipe down", "नीचे स्वाइप करो", "स्वाइप डाउन",
                 "swipe forward", "swipe forwards", "आगे स्वाइप"
             )
         ) {
@@ -641,22 +652,21 @@ object HindiCommandParser {
                 "ऊपर जाओ", "ऊपर स्क्रॉल", "ऊपर स्क्रॉल करो", "ऊपर खिसकाओ", "थोड़ा ऊपर",
                 "स्क्रॉल अप", "पिछली रील", "पिछला शॉर्ट",
                 "scroll up", "upar jao", "upar khiskao", "previous reel", "previous short",
-                "swipe up", "ऊपर स्वाइप करो", "स्वाइप अप",
                 "swipe backward", "swipe backwards", "पीछे स्वाइप"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.UP)
         }
         if (lower in setOf(
-                "बाएं जाओ", "बाएं खिसकाओ", "बाएं स्वाइप करो", "लेफ्ट स्वाइप",
-                "swipe left", "bayen jao", "left swipe", "स्वाइप लेफ्ट"
+                "बाएं जाओ", "बाएं खिसकाओ", "bayen jao",
+                "बाएं स्क्रॉल", "बाएं स्क्रॉल करो", "स्क्रॉल लेफ्ट", "scroll left"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.LEFT)
         }
         if (lower in setOf(
-                "दाएं जाओ", "दाएं खिसकाओ", "दाएं स्वाइप करो", "राइट स्वाइप",
-                "swipe right", "dayen jao", "right swipe", "स्वाइप राइट"
+                "दाएं जाओ", "दाएं खिसकाओ", "dayen jao",
+                "दाएं स्क्रॉल", "दाएं स्क्रॉल करो", "स्क्रॉल राइट", "scroll right"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.RIGHT)
@@ -760,6 +770,12 @@ object HindiCommandParser {
         HindiDictionary.buttonCanonical(withoutFillers)?.let {
             return VoiceCommand.ClickByText(it)
         }
+        // Long-speech false-click guard (F54 log 20:28:24): bina explicit clickRoots ke
+        // 5+ cleanTokens wale lambe conversational vakya par token-scan ClickByText mat chalao.
+        val cleanTokens = withoutFillers.split(" ").filter { it.isNotEmpty() }
+        if (cleanTokens.size >= 5) {
+            return VoiceCommand.Unknown(text)
+        }
         // Ulte kram mein — action wala shabd (jaise "भेजो") pehle mile.
         // Rule R9 guard: multi-word unknown phrase mein akela "बंद"/"band"/"close"
         // button-click par mat girao ("सुन्ना/कुछ बंद करो" galti se Close na dabaye).
@@ -767,7 +783,6 @@ object HindiCommandParser {
             "करो", "कर", "दो", "दीजिए", "प्लीज़", "प्लीज", "ज़रा", "जरा",
             "कृपया", "please", "karo", "kar", "do"
         )
-        val cleanTokens = withoutFillers.split(" ").filter { it.isNotEmpty() }
         for (token in tokens.asReversed()) {
             val canonical = HindiDictionary.buttonCanonical(token) ?: continue
             if (canonical == "close" && cleanTokens.size > 1) {

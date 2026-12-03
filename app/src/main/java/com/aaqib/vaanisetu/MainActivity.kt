@@ -32,6 +32,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -104,6 +105,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNavSettings: ImageButton
 
     private var currentTab = 0
+    private val tabBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (currentTab != 0) {
+                showTab(0, animateSlide = false)
+            }
+        }
+    }
     private var swipeDownX = 0f
     private var swipeDownY = 0f
     private var swipeDragging = false
@@ -225,6 +233,7 @@ class MainActivity : AppCompatActivity() {
         }
         btnAddMacro.setOnClickListener { showAddMacroDialog() }
 
+        onBackPressedDispatcher.addCallback(this, tabBackCallback)
         applyUiLanguage()
         showTab(0)
         refreshPackStatus()
@@ -565,6 +574,7 @@ class MainActivity : AppCompatActivity() {
     private fun showTab(index: Int, animateSlide: Boolean = true, fromRight: Boolean = index > currentTab) {
         val prevIndex = currentTab
         currentTab = index
+        tabBackCallback.isEnabled = (index != 0)
         val target = tabViewFor(index)
 
         tabMic.visibility = if (index == 0) View.VISIBLE else View.GONE

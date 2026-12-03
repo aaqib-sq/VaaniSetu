@@ -171,6 +171,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun isSafeRepeatableCommand(cmd: VoiceCommand, wasDirectClick: Boolean = true): Boolean = when (cmd) {
         is VoiceCommand.Scroll,
+        is VoiceCommand.Swipe,
         VoiceCommand.VolumeUp,
         VoiceCommand.VolumeDown,
         VoiceCommand.VolumeMute,
@@ -1377,6 +1378,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         is VoiceCommand.SetVolume -> setVolumePercent(cmd.percent)
         is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
+        is VoiceCommand.Swipe -> if (swipe(cmd.direction)) "स्वाइप हो गया ✓" else "स्वाइप नहीं हो पाया"
         VoiceCommand.ShowNumbers -> when {
             !isNumberBadgesEnabled(this) ->
                 "नंबर बैज बंद हैं — Settings में चालू करें"
@@ -2128,48 +2130,84 @@ class VaaniAccessibilityService : AccessibilityService() {
     // ---- Scroll (node scroll + gesture swipe fallback for Reels/Shorts/Horizontal) ----
 
     private fun scroll(direction: ScrollDirection): Boolean {
-        val root = rootInActiveWindow
-        if (root != null && (direction == ScrollDirection.DOWN || direction == ScrollDirection.UP)) {
-            val target = findVerticalScrollable(root)
-            if (target != null) {
+        if (dispatchDirectionalGesture(GestureKind.SCROLL, direction, allowScrollFallback = true)) {
+            return true
+        }
+        return performScrollActionFallback(direction)
+    }
+
+    private fun swipe(direction: ScrollDirection): Boolean {
+        return dispatchDirectionalGesture(GestureKind.SWIPE, direction, allowScrollFallback = false)
+    }
+
+    private fun dispatchDirectionalGesture(
+        kind: GestureKind,
+        direction: ScrollDirection,
+        allowScrollFallback: Boolean
+    ): Boolean {
+        val dm = resources.displayMetrics
+        val pts = GesturePolicy.computePoints(
+            kind, direction, dm.widthPixels.toFloat(), dm.heightPixels.toFloat()
+        ) ?: return false
+        val path = Path().apply {
+            moveTo(pts.startX, pts.startY)
+            lineTo(pts.endX, pts.endY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, GesturePolicy.GESTURE_DURATION_MS)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val callback = object : GestureResultCallback() {
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                val cmdName = if (kind == GestureKind.SCROLL) "Scroll" else "Swipe"
+                DebugLogStore.record(
+                    audioMode = "System",
+                    rawTop = "",
+                    nBest = emptyList(),
+                    normalized = "",
+                    parsedCommand = cmdName,
+                    status = "WARN",
+                    detail = "gesture cancelled ($direction)"
+                )
+                if (allowScrollFallback) {
+                    performScrollActionFallback(direction)
+                }
+            }
+        }
+        return dispatchGesture(gesture, callback, null)
+    }
+
+    private fun performScrollActionFallback(direction: ScrollDirection): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return when (direction) {
+            ScrollDirection.DOWN, ScrollDirection.UP -> {
+                val target = findVerticalScrollable(root) ?: return false
                 val action = if (direction == ScrollDirection.DOWN) {
                     AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                 } else {
                     AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                 }
-                if (target.performAction(action)) return true
+                target.performAction(action)
+            }
+            ScrollDirection.LEFT, ScrollDirection.RIGHT -> {
+                val target = findHorizontalScrollable(root) ?: return false
+                val action = if (direction == ScrollDirection.RIGHT) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                } else {
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                }
+                target.performAction(action)
             }
         }
-        return swipeScreen(direction)
     }
 
-    private fun swipeScreen(direction: ScrollDirection): Boolean {
-        val dm = resources.displayMetrics
-        val w = dm.widthPixels.toFloat()
-        val h = dm.heightPixels.toFloat()
-        if (w <= 0f || h <= 0f) return false
-        val path = Path()
-        when (direction) {
-            ScrollDirection.DOWN -> {
-                path.moveTo(w * 0.5f, h * 0.76f)
-                path.lineTo(w * 0.5f, h * 0.24f)
-            }
-            ScrollDirection.UP -> {
-                path.moveTo(w * 0.5f, h * 0.26f)
-                path.lineTo(w * 0.5f, h * 0.76f)
-            }
-            ScrollDirection.LEFT -> {
-                path.moveTo(w * 0.82f, h * 0.5f)
-                path.lineTo(w * 0.18f, h * 0.5f)
-            }
-            ScrollDirection.RIGHT -> {
-                path.moveTo(w * 0.18f, h * 0.5f)
-                path.lineTo(w * 0.82f, h * 0.5f)
-            }
+    private fun findHorizontalScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable && node.isVisibleToUser && isHorizontalContainer(node)) {
+            return node
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 260)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        return dispatchGesture(gesture, null, null)
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findHorizontalScrollable(child)?.let { return it }
+        }
+        return null
     }
 
     /**
