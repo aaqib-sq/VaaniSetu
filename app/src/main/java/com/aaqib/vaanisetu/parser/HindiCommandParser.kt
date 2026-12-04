@@ -633,10 +633,18 @@ object HindiCommandParser {
         if (lower in setOf("ऊपर स्वाइप करो", "स्वाइप अप", "swipe up")) {
             return VoiceCommand.Swipe(ScrollDirection.UP)
         }
-        if (lower in setOf("बाएं स्वाइप करो", "लेफ्ट स्वाइप", "swipe left", "left swipe", "स्वाइप लेफ्ट")) {
+        if (lower in setOf(
+                "बाएं स्वाइप करो", "लेफ्ट स्वाइप", "लेफ्ट स्वाइप करो", "swipe left", "left swipe", "स्वाइप लेफ्ट",
+                "बाईं तरफ स्वाइप करो", "बाई तरफ स्वाइप करो", "बाएं तरफ स्वाइप करो"
+            )
+        ) {
             return VoiceCommand.Swipe(ScrollDirection.LEFT)
         }
-        if (lower in setOf("दाएं स्वाइप करो", "राइट स्वाइप", "swipe right", "right swipe", "स्वाइप राइट")) {
+        if (lower in setOf(
+                "दाएं स्वाइप करो", "राइट स्वाइप", "राइट स्वाइप करो", "swipe right", "right swipe", "स्वाइप राइट",
+                "दाहिनी स्वाइप करो", "दाहिनी तरफ स्वाइप करो", "दाईं तरफ स्वाइप करो", "दाई तरफ स्वाइप करो", "दाएं तरफ स्वाइप करो"
+            )
+        ) {
             return VoiceCommand.Swipe(ScrollDirection.RIGHT)
         }
         if (lower in setOf(
@@ -659,18 +667,40 @@ object HindiCommandParser {
         }
         if (lower in setOf(
                 "बाएं जाओ", "बाएं खिसकाओ", "bayen jao",
-                "बाएं स्क्रॉल", "बाएं स्क्रॉल करो", "स्क्रॉल लेफ्ट", "scroll left"
+                "बाएं स्क्रॉल", "बाएं स्क्रॉल करो", "स्क्रॉल लेफ्ट", "scroll left",
+                "बाईं तरफ जाओ", "बाई तरफ जाओ", "बाएं तरफ जाओ"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.LEFT)
         }
         if (lower in setOf(
                 "दाएं जाओ", "दाएं खिसकाओ", "dayen jao",
-                "दाएं स्क्रॉल", "दाएं स्क्रॉल करो", "स्क्रॉल राइट", "scroll right"
+                "दाएं स्क्रॉल", "दाएं स्क्रॉल करो", "स्क्रॉल राइट", "scroll right",
+                "दाहिनी तरफ जाओ", "दाईं तरफ जाओ", "दाई तरफ जाओ", "दाएं तरफ जाओ"
             )
         ) {
             return VoiceCommand.Scroll(ScrollDirection.RIGHT)
         }
+
+
+        // 3b. Scroll to top / bottom (Phase 5 Batch 2)
+        if (lower in setOf(
+                "सबसे ऊपर जाओ", "सबसे ऊपर स्क्रॉल करो", "टॉप पर जाओ", "scroll to top", "go to top"
+            )
+        ) {
+            return VoiceCommand.ScrollToEdge(toTop = true)
+        }
+        if (lower in setOf(
+                "सबसे नीचे जाओ", "सबसे नीचे स्क्रॉल करो", "बॉटम पर जाओ", "नीचे अंत तक जाओ",
+                "scroll to bottom", "go to bottom"
+            )
+        ) {
+            return VoiceCommand.ScrollToEdge(toTop = false)
+        }
+
+        // 3c. Targeted Item Gestures — Step 7 (clickRoots) SE PEHLE (taaki "long press 3" hijack na ho)
+        parseTargetedLongPress(rawTrimmed, lower)?.let { return it }
+        parseTargetedSwipe(rawTrimmed, lower)?.let { return it }
 
         // 4. Search-submit (rawClean se payload nikalo taaki nukta/digits/ASR-split surakshit rahen)
         val rawClean = HindiDictionary.cleanFillers(rawTrimmed)
@@ -796,6 +826,81 @@ object HindiCommandParser {
         }
 
         return VoiceCommand.Unknown(text)
+    }
+
+
+    private fun parseDirectionWord(tokenLower: String): ScrollDirection? = when (tokenLower.trim()) {
+        "बाएं", "बाएँ", "बाएं तरफ", "बाएँ तरफ", "बाईं तरफ", "बाई तरफ", "लेफ्ट", "left" -> ScrollDirection.LEFT
+        "दाएं", "दाएँ", "दाएं तरफ", "दाएँ तरफ", "दाहिनी", "दाहिनी तरफ", "दाईं तरफ", "दाई तरफ", "राइट", "right" -> ScrollDirection.RIGHT
+        "ऊपर", "ऊपर की तरफ", "अप", "up" -> ScrollDirection.UP
+        "नीचे", "नीचे की तरफ", "डाउन", "down" -> ScrollDirection.DOWN
+        else -> null
+    }
+
+    private fun parseTargetedTarget(rawTarget: String, direction: ScrollDirection): VoiceCommand {
+        val clean = rawTarget.trim()
+        if (clean.isEmpty()) return VoiceCommand.Unknown(rawTarget)
+        val digitOnly = clean.map { devanagariDigits[it] ?: it }.joinToString("")
+        if (Regex("^\\d+$").matches(digitOnly)) {
+            val num = digitOnly.toIntOrNull()
+            return if (num != null && num in 1..35) {
+                VoiceCommand.SwipeOnNumber(num, direction)
+            } else {
+                VoiceCommand.Unknown(rawTarget, UnknownReason.OUT_OF_RANGE)
+            }
+        }
+        extractNumber(clean)?.let { n ->
+            if (HindiDictionary.hindiNumberWords.containsKey(clean.lowercase()) ||
+                Regex("^(एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ|दस)$").matches(clean.lowercase())
+            ) {
+                return VoiceCommand.SwipeOnNumber(n, direction)
+            }
+        }
+        return VoiceCommand.SwipeOnText(clean, direction)
+    }
+
+    private fun parseTargetedSwipe(rawTrimmed: String, lower: String): VoiceCommand? {
+        val dirGroup = "बाएं|बाएँ|बाएं तरफ|बाएँ तरफ|बाईं तरफ|बाई तरफ|लेफ्ट|दाएं|दाएँ|दाएं तरफ|दाएँ तरफ|दाहिनी तरफ|दाहिनी|दाईं तरफ|दाई तरफ|राइट|ऊपर की तरफ|ऊपर|अप|नीचे की तरफ|नीचे|डाउन|left|right|up|down"
+        val hiRx = Regex("^(.+?)\\s+(?:पर|को)\\s+($dirGroup)\\s+स्वाइप(?:\\s+करो)?$")
+        hiRx.find(rawTrimmed)?.let { m ->
+            val target = m.groupValues[1].trim()
+            val dir = parseDirectionWord(m.groupValues[2].lowercase()) ?: return null
+            if (target.isNotEmpty()) return parseTargetedTarget(target, dir)
+        }
+        val enRx1 = Regex("^swipe\\s+(left|right|up|down)\\s+(?:on\\s+)?(.+?)$", RegexOption.IGNORE_CASE)
+        enRx1.find(rawTrimmed)?.let { m ->
+            val dir = parseDirectionWord(m.groupValues[1].lowercase()) ?: return null
+            val target = m.groupValues[2].trim()
+            if (target.isNotEmpty()) return parseTargetedTarget(target, dir)
+        }
+        val enRx2 = Regex("^swipe\\s+(\\d+)\\s+(left|right|up|down)$", RegexOption.IGNORE_CASE)
+        enRx2.find(rawTrimmed)?.let { m ->
+            val dir = parseDirectionWord(m.groupValues[2].lowercase()) ?: return null
+            return parseTargetedTarget(m.groupValues[1], dir)
+        }
+        return null
+    }
+
+    private fun parseTargetedLongPress(rawTrimmed: String, lower: String): VoiceCommand? {
+        val hiRx = Regex("^(.+?)\\s+(?:को\\s+दबाए\\s+रखो|पर\\s+लॉन्ग\\s+प्रेस(?:\\s+करो)?)$")
+        val enRx = Regex("^long\\s+press\\s+(?:on\\s+)?(.+?)$", RegexOption.IGNORE_CASE)
+        val rawTarget = hiRx.find(rawTrimmed)?.groupValues?.get(1)?.trim()
+            ?: enRx.find(rawTrimmed)?.groupValues?.get(1)?.trim()
+            ?: return null
+        if (rawTarget.isEmpty()) return null
+        val digitOnly = rawTarget.map { devanagariDigits[it] ?: it }.joinToString("")
+        if (Regex("^\\d+$").matches(digitOnly)) {
+            val num = digitOnly.toIntOrNull()
+            return if (num != null && num in 1..35) {
+                VoiceCommand.LongPressNumber(num)
+            } else {
+                VoiceCommand.Unknown(rawTrimmed, UnknownReason.OUT_OF_RANGE)
+            }
+        }
+        if (HindiDictionary.hindiNumberWords.containsKey(rawTarget.lowercase())) {
+            extractNumber(rawTarget)?.let { return VoiceCommand.LongPressNumber(it) }
+        }
+        return VoiceCommand.LongPressText(rawTarget)
     }
 
     /** Text mein se pehla number (1-35) nikalo — ank ya shabd, Hindi ya English. */

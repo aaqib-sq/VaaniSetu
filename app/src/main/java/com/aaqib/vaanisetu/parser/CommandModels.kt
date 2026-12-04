@@ -18,6 +18,11 @@ sealed class VoiceCommand {
 
     data class Scroll(val direction: ScrollDirection) : VoiceCommand()
     data class Swipe(val direction: ScrollDirection) : VoiceCommand()
+    data class ScrollToEdge(val toTop: Boolean) : VoiceCommand()
+    data class SwipeOnNumber(val number: Int, val direction: ScrollDirection) : VoiceCommand()
+    data class SwipeOnText(val target: String, val direction: ScrollDirection) : VoiceCommand()
+    data class LongPressNumber(val number: Int) : VoiceCommand()
+    data class LongPressText(val target: String) : VoiceCommand()
 
     object ShowNumbers : VoiceCommand()
 
@@ -111,6 +116,11 @@ sealed class VoiceCommand {
             ScrollDirection.LEFT -> "बाएं स्वाइप करो"
             ScrollDirection.RIGHT -> "दाएं स्वाइप करो"
         }
+        is ScrollToEdge -> if (toTop) "सबसे ऊपर जाओ" else "सबसे नीचे जाओ"
+        is SwipeOnNumber -> "$number पर स्वाइप करो"
+        is SwipeOnText -> "\"$target\" पर स्वाइप करो"
+        is LongPressNumber -> "$number को दबाए रखो"
+        is LongPressText -> "\"$target\" को दबाए रखो"
         ShowNumbers -> "नंबर दिखाओ"
         HideNumbers -> "नंबर छिपाओ"
         NavigateBack -> "वापस जाओ"

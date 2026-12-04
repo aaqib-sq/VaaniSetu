@@ -31,6 +31,9 @@ data class GesturePoints(
  */
 object GesturePolicy {
     const val GESTURE_DURATION_MS = 260L
+    const val ITEM_SWIPE_PADDING_FRAC = 0.15f
+    const val MIN_ITEM_SWIPE_PX = 20
+    const val LONG_PRESS_HOLD_MARGIN_MS = 150L
 
     fun computePoints(
         kind: GestureKind,
@@ -53,6 +56,38 @@ object GesturePolicy {
             ScrollDirection.DOWN -> GesturePoints(width * 0.5f, height * 0.26f, width * 0.5f, height * 0.76f)
             ScrollDirection.LEFT -> GesturePoints(width * 0.82f, height * 0.5f, width * 0.18f, height * 0.5f)
             ScrollDirection.RIGHT -> GesturePoints(width * 0.18f, height * 0.5f, width * 0.82f, height * 0.5f)
+        }
+    }
+
+    fun computeItemSwipePoints(
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        direction: ScrollDirection
+    ): GesturePoints? {
+        val w = right - left
+        val h = bottom - top
+        if (w < MIN_ITEM_SWIPE_PX || h < MIN_ITEM_SWIPE_PX) return null
+        val cx = (left + right) / 2f
+        val cy = (top + bottom) / 2f
+        return when (direction) {
+            ScrollDirection.LEFT -> {
+                val pad = w * ITEM_SWIPE_PADDING_FRAC
+                GesturePoints(right - pad, cy, left + pad, cy)
+            }
+            ScrollDirection.RIGHT -> {
+                val pad = w * ITEM_SWIPE_PADDING_FRAC
+                GesturePoints(left + pad, cy, right - pad, cy)
+            }
+            ScrollDirection.UP -> {
+                val pad = h * ITEM_SWIPE_PADDING_FRAC
+                GesturePoints(cx, bottom - pad, cx, top + pad)
+            }
+            ScrollDirection.DOWN -> {
+                val pad = h * ITEM_SWIPE_PADDING_FRAC
+                GesturePoints(cx, top + pad, cx, bottom - pad)
+            }
         }
     }
 }

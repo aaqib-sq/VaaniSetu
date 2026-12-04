@@ -31,6 +31,7 @@ import android.service.quicksettings.TileService
 import android.speech.SpeechRecognizer
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.ServiceCompat
 import com.aaqib.vaanisetu.R
@@ -828,9 +829,20 @@ class VaaniAccessibilityService : AccessibilityService() {
             return
         }
         val macro = MacroStore.findByTrigger(this, text)
+        var effectiveNormLine = normLine
         val commands = if (macro != null) {
             postStep(onStep, "मैक्रो चला: ${macro.triggerPhrase} ✓")
             HindiCommandParser.parseChain(macro.commandChain)
+        } else if (parsed.isEmpty() || parsed.all { it is VoiceCommand.Unknown }) {
+            val fb = NBestPolicy.selectFallback(nBest) { alt ->
+                HindiCommandParser.parseChainWithNorm(alt, hasPendingConfirmation = pendingConfirmation != null)
+            }
+            if (fb != null) {
+                effectiveNormLine = "nBestFallback: ${fb.normalizedText}"
+                fb.commands
+            } else {
+                parsed
+            }
         } else {
             parsed
         }
@@ -852,7 +864,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         // Poori chain khatm hone ke 400ms baad hi mic phir suno —
         // beech mein restart chain se takra jata hai.
-        executeChain(commands, onStep, rawTop = text, nBest = nBest, normLine = normLine, audioMode = audioMode, pwdFocused = pwdFocused) {
+        executeChain(commands, onStep, rawTop = text, nBest = nBest, normLine = effectiveNormLine, audioMode = audioMode, pwdFocused = pwdFocused) {
             scheduleContinuousRestart()
         }
     }
@@ -1209,6 +1221,21 @@ class VaaniAccessibilityService : AccessibilityService() {
             ) { node ->
                 typeIntoAsync(node, cmd, done)
             }
+            is VoiceCommand.ScrollToEdge -> performScrollToEdgeAsync(cmd.toTop, done)
+            is VoiceCommand.SwipeOnText -> smartWaitForTextCandidates(cmd.target) { candidates ->
+                val node = candidates.firstOrNull()?.node
+                done(
+                    if (node != null && swipeOnNode(node, cmd.direction)) "\"${cmd.target}\" पर स्वाइप हो गया ✓"
+                    else "\"${cmd.target}\" नहीं मिला"
+                )
+            }
+            is VoiceCommand.LongPressText -> smartWaitForTextCandidates(cmd.target) { candidates ->
+                val node = candidates.firstOrNull()?.node
+                done(
+                    if (node != null && performLongPressOnNode(node)) "\"${cmd.target}\" को दबाए रखा ✓"
+                    else "\"${cmd.target}\" नहीं मिला"
+                )
+            }
             else -> done(executeOneSync(cmd))
         }
     }
@@ -1379,6 +1406,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         is VoiceCommand.SetVolume -> setVolumePercent(cmd.percent)
         is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
         is VoiceCommand.Swipe -> if (swipe(cmd.direction)) "स्वाइप हो गया ✓" else "स्वाइप नहीं हो पाया"
+        is VoiceCommand.SwipeOnNumber -> swipeOnNumber(cmd.number, cmd.direction)
+        is VoiceCommand.LongPressNumber -> longPressNumber(cmd.number)
         VoiceCommand.ShowNumbers -> when {
             !isNumberBadgesEnabled(this) ->
                 "नंबर बैज बंद हैं — Settings में चालू करें"
@@ -2197,6 +2226,107 @@ class VaaniAccessibilityService : AccessibilityService() {
                 target.performAction(action)
             }
         }
+    }
+
+
+    private fun resolveNumberNode(number: Int): AccessibilityNodeInfo? {
+        if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
+            showNumbersInternal()
+        }
+        return numberedNodes.getOrNull(number - 1)
+    }
+
+    private fun swipeOnNumber(number: Int, direction: ScrollDirection): String {
+        val node = resolveNumberNode(number) ?: return "नंबर $number नहीं मिला"
+        return if (swipeOnNode(node, direction)) "नंबर $number पर स्वाइप हो गया ✓" else "नंबर $number पर स्वाइप नहीं हो पाया"
+    }
+
+    private fun longPressNumber(number: Int): String {
+        val node = resolveNumberNode(number) ?: return "नंबर $number नहीं मिला"
+        return if (performLongPressOnNode(node)) "नंबर $number को दबाए रखा ✓" else "नंबर $number पर लॉन्ग प्रेस नहीं हो पाया"
+    }
+
+    private fun resolveSwipeBounds(node: AccessibilityNodeInfo): Rect {
+        val dm = resources.displayMetrics
+        val sw = dm.widthPixels
+        val sh = dm.heightPixels
+        var curr: AccessibilityNodeInfo? = node
+        val fallbackBounds = Rect()
+        node.getBoundsInScreen(fallbackBounds)
+        while (curr != null) {
+            val r = Rect()
+            curr.getBoundsInScreen(r)
+            if (sw > 0 && sh > 0 && r.width() >= sw * 0.5f && r.height() in 20..(sh * 0.45f).toInt()) {
+                return r
+            }
+            curr = curr.parent
+        }
+        return fallbackBounds
+    }
+
+    private fun swipeOnNode(node: AccessibilityNodeInfo, direction: ScrollDirection): Boolean {
+        val b = resolveSwipeBounds(node)
+        val pts = GesturePolicy.computeItemSwipePoints(b.left, b.top, b.right, b.bottom, direction)
+            ?: return false
+        val path = Path().apply {
+            moveTo(pts.startX, pts.startY)
+            lineTo(pts.endX, pts.endY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, GesturePolicy.GESTURE_DURATION_MS)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    private fun performLongPressOnNode(node: AccessibilityNodeInfo): Boolean {
+        val target = clickableAncestor(node) ?: node
+        if (target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true
+        val b = Rect()
+        target.getBoundsInScreen(b)
+        if (b.width() <= 0 || b.height() <= 0) return false
+        val cx = b.centerX().toFloat()
+        val cy = b.centerY().toFloat()
+        val holdMs = ViewConfiguration.getLongPressTimeout().toLong() + GesturePolicy.LONG_PRESS_HOLD_MARGIN_MS
+        val path = Path().apply {
+            moveTo(cx, cy)
+            lineTo(cx, cy)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, holdMs)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    private fun performScrollToEdgeAsync(toTop: Boolean, done: (String) -> Unit) {
+        val successMsg = if (toTop) "सबसे ऊपर पहुँच गए ✓" else "सबसे नीचे पहुँच गए ✓"
+        fun step(iter: Int, movedOnce: Boolean) {
+            if (iter >= 5) {
+                done(if (movedOnce) successMsg else "स्क्रॉल नहीं हो पाया")
+                return
+            }
+            val root = rootInActiveWindow
+            val target = if (root != null) findVerticalScrollable(root) else null
+            if (target != null) {
+                val action = if (toTop) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                } else {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                }
+                val ok = target.performAction(action)
+                if (!ok) {
+                    done(if (movedOnce) successMsg else successMsg)
+                    return
+                }
+                mainHandler.postDelayed({ step(iter + 1, true) }, 180L)
+            } else {
+                val dir = if (toTop) ScrollDirection.UP else ScrollDirection.DOWN
+                val ok = dispatchDirectionalGesture(GestureKind.SCROLL, dir, allowScrollFallback = false)
+                if (!ok) {
+                    done(if (movedOnce) successMsg else "स्क्रॉल नहीं हो पाया")
+                    return
+                }
+                mainHandler.postDelayed({ step(iter + 1, true) }, 320L)
+            }
+        }
+        step(0, false)
     }
 
     private fun findHorizontalScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
