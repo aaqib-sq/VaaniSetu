@@ -1314,11 +1314,15 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     /** ClickByText ke liye Smart Wait — sorted candidates list ke saath. */
-    private fun smartWaitForTextCandidates(text: String, done: (List<ScoredNode>) -> Unit) {
+    private fun smartWaitForTextCandidates(
+        text: String,
+        mode: CandidateMode = CandidateMode.CLICKABLE,
+        done: (List<ScoredNode>) -> Unit
+    ) {
         val start = SystemClock.uptimeMillis()
         fun poll() {
             val list = try {
-                findClickableTextCandidates(text)
+                findActionableTextCandidates(text, mode)
             } catch (e: Exception) {
                 emptyList()
             }
