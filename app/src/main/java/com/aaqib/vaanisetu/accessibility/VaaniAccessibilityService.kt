@@ -38,6 +38,7 @@ import com.aaqib.vaanisetu.R
 import com.aaqib.vaanisetu.debug.DebugLogStore
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
+import com.aaqib.vaanisetu.parser.NBestPolicy
 import com.aaqib.vaanisetu.parser.HindiDictionary
 import com.aaqib.vaanisetu.parser.PhoneticNormalizer
 import com.aaqib.vaanisetu.parser.ScrollDirection
@@ -1408,6 +1409,17 @@ class VaaniAccessibilityService : AccessibilityService() {
         is VoiceCommand.Swipe -> if (swipe(cmd.direction)) "स्वाइप हो गया ✓" else "स्वाइप नहीं हो पाया"
         is VoiceCommand.SwipeOnNumber -> swipeOnNumber(cmd.number, cmd.direction)
         is VoiceCommand.LongPressNumber -> longPressNumber(cmd.number)
+        is VoiceCommand.ScrollToEdge -> performScrollToEdgeSync(cmd.toTop)
+        is VoiceCommand.SwipeOnText -> {
+            val node = findClickableTextCandidates(cmd.target).firstOrNull()?.node
+            if (node != null && swipeOnNode(node, cmd.direction)) "\"${cmd.target}\" पर स्वाइप हो गया ✓"
+            else "\"${cmd.target}\" नहीं मिला"
+        }
+        is VoiceCommand.LongPressText -> {
+            val node = findClickableTextCandidates(cmd.target).firstOrNull()?.node
+            if (node != null && performLongPressOnNode(node)) "\"${cmd.target}\" को दबाए रखा ✓"
+            else "\"${cmd.target}\" नहीं मिला"
+        }
         VoiceCommand.ShowNumbers -> when {
             !isNumberBadgesEnabled(this) ->
                 "नंबर बैज बंद हैं — Settings में चालू करें"
@@ -2293,6 +2305,32 @@ class VaaniAccessibilityService : AccessibilityService() {
         val stroke = GestureDescription.StrokeDescription(path, 0, holdMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return dispatchGesture(gesture, null, null)
+    }
+
+
+    private fun performScrollToEdgeSync(toTop: Boolean): String {
+        val successMsg = if (toTop) "सबसे ऊपर पहुँच गए ✓" else "सबसे नीचे पहुँच गए ✓"
+        val root = rootInActiveWindow ?: return "स्क्रॉल नहीं हो पाया"
+        val target = findVerticalScrollable(root)
+        if (target != null) {
+            val action = if (toTop) {
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            } else {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            }
+            var moved = false
+            for (i in 0 until 5) {
+                if (!target.performAction(action)) break
+                moved = true
+            }
+            return if (moved) successMsg else successMsg
+        }
+        val dir = if (toTop) ScrollDirection.UP else ScrollDirection.DOWN
+        return if (dispatchDirectionalGesture(GestureKind.SCROLL, dir, allowScrollFallback = false)) {
+            successMsg
+        } else {
+            "स्क्रॉल नहीं हो पाया"
+        }
     }
 
     private fun performScrollToEdgeAsync(toTop: Boolean, done: (String) -> Unit) {
