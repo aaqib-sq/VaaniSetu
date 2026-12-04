@@ -88,12 +88,31 @@ class VaaniAccessibilityService : AccessibilityService() {
     private var feedbackPillManager: FeedbackPillManager? = null
     private var speechEngine: HindiSpeechEngine? = null
     private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
+    private enum class DisambigAction {
+        CLICK, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, LONG_PRESS
+    }
+
+    private enum class CandidateMode {
+        CLICKABLE, LONG_CLICKABLE, SWIPEABLE
+    }
+
+    private var gestureTrailOverlay: GestureTrailOverlay? = null
     private var disambiguationNodes: List<AccessibilityNodeInfo> = emptyList()
+    private var pendingDisambigAction: DisambigAction = DisambigAction.CLICK
     private var pendingDisambigPackage: String = ""
     private var pendingDisambigExpiresAtMs: Long = 0L
     private val pendingDisambigTimeoutRunnable = Runnable {
         if (disambiguationNodes.isNotEmpty()) {
             clearDisambiguationState()
+        clearPendingNumberAction(hideBadges = true)
+            feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
+        }
+    }
+    private var pendingNumberAction: PendingNumberAction? = null
+    private var pendingNumberActionExpiresAtMs: Long = 0L
+    private val pendingNumberActionTimeoutRunnable = Runnable {
+        if (pendingNumberAction != null) {
+            clearPendingNumberAction(hideBadges = true)
             feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
         }
     }
@@ -241,6 +260,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         DebugLogStore.init(this)
         overlayManager = OverlayManager(this)
         feedbackPillManager = FeedbackPillManager(this)
+        gestureTrailOverlay = GestureTrailOverlay(this)
         instance = this
         registerAccessibilityButtonCallback()
         registerScreenReceiver()
@@ -281,6 +301,11 @@ class VaaniAccessibilityService : AccessibilityService() {
         unregisterAudioModeListener()
         unregisterScreenReceiver()
         hideReadyNotification()
+        clearPendingNumberAction(hideBadges = true)
+        clearDisambiguationState()
+        try {
+            gestureTrailOverlay?.hide()
+        } catch (_: Exception) {}
         try {
             feedbackPillManager?.hide()
         } catch (e: Exception) {
@@ -290,6 +315,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         listeningSessionActive = false
         pendingConfirmation = null
         chainCancelled = true
+        clearDisambiguationState()
+        clearPendingNumberAction(hideBadges = true)
         if (::mainHandler.isInitialized) {
             mainHandler.removeCallbacksAndMessages(null)
         }
@@ -641,6 +668,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         onStep: (String) -> Unit
     ) {
         val nodes = disambiguationNodes
+        val action = pendingDisambigAction
         val storedPkg = pendingDisambigPackage
         val expiresAt = pendingDisambigExpiresAtMs
         clearDisambiguationState()
@@ -660,7 +688,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         val chosen = nodes[idx]
         try { chosen.refresh() } catch (_: Exception) {}
-        val res = evaluateAndClickNode("विकल्प ${idx + 1}", chosen)
+        val res = executeDisambigAction("विकल्प ${idx + 1}", chosen, action)
         DebugLogStore.record(
             audioMode = audioMode,
             rawTop = rawText,
@@ -785,6 +813,58 @@ class VaaniAccessibilityService : AccessibilityService() {
                 return
             } else {
                 clearDisambiguationState()
+            }
+        }
+        val numReply = NumberActionPolicy.evaluateReply(
+            pendingNumberAction,
+            pendingNumberActionExpiresAtMs,
+            SystemClock.uptimeMillis(),
+            text,
+            numberedNodes.size
+        )
+        when (numReply) {
+            is NumberActionReply.Execute -> {
+                clearPendingNumberAction(hideBadges = true)
+                val node = numberedNodes.getOrNull(numReply.index)
+                val res = if (node == null) {
+                    "नंबर ${numReply.index + 1} नहीं मिला"
+                } else {
+                    when (val act = numReply.action) {
+                        is PendingNumberAction.Swipe ->
+                            if (swipeOnNode(node, act.direction)) "नंबर ${numReply.index + 1} पर स्वाइप हो गया ✓"
+                            else "नंबर ${numReply.index + 1} पर स्वाइप नहीं हो पाया"
+                        PendingNumberAction.LongPress ->
+                            if (performLongPressOnNode(node)) "नंबर ${numReply.index + 1} को दबाए रखा ✓"
+                            else "नंबर ${numReply.index + 1} पर लॉन्ग प्रेस नहीं हो पाया"
+                    }
+                }
+                DebugLogStore.record(
+                    audioMode = audioMode,
+                    rawTop = text,
+                    nBest = nBest,
+                    normalized = "नंबर ${numReply.index + 1}",
+                    parsedCommand = "PendingNumberAction",
+                    status = if (res.contains("✓")) "SUCCESS" else "FAILED",
+                    detail = res,
+                    musicActive = isAudioMusicActive(),
+                    recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
+                )
+                postStep(onStep, res)
+                feedbackPillManager?.showMessage(res)
+                scheduleContinuousRestart()
+                return
+            }
+            is NumberActionReply.OutOfRange -> {
+                val msg = "सिर्फ़ 1 से ${numReply.maxIndex} बोलें (या 'रद्द करो')"
+                postStep(onStep, msg)
+                feedbackPillManager?.showMessage(msg)
+                scheduleContinuousRestart()
+                return
+            }
+            NumberActionReply.Expired, NumberActionReply.NotAReply -> {
+                if (pendingNumberAction != null) {
+                    clearPendingNumberAction(hideBadges = true)
+                }
             }
         }
         if (parsed.firstOrNull() is VoiceCommand.ConfirmAction) {
@@ -1223,19 +1303,11 @@ class VaaniAccessibilityService : AccessibilityService() {
                 typeIntoAsync(node, cmd, done)
             }
             is VoiceCommand.ScrollToEdge -> performScrollToEdgeAsync(cmd.toTop, done)
-            is VoiceCommand.SwipeOnText -> smartWaitForTextCandidates(cmd.target) { candidates ->
-                val node = candidates.firstOrNull()?.node
-                done(
-                    if (node != null && swipeOnNode(node, cmd.direction)) "\"${cmd.target}\" पर स्वाइप हो गया ✓"
-                    else "\"${cmd.target}\" नहीं मिला"
-                )
+            is VoiceCommand.SwipeOnText -> smartWaitForTextCandidates(cmd.target, CandidateMode.SWIPEABLE) { candidates ->
+                done(resolveTargetedTextCandidates(cmd.target, candidates, disambigActionForSwipe(cmd.direction)))
             }
-            is VoiceCommand.LongPressText -> smartWaitForTextCandidates(cmd.target) { candidates ->
-                val node = candidates.firstOrNull()?.node
-                done(
-                    if (node != null && performLongPressOnNode(node)) "\"${cmd.target}\" को दबाए रखा ✓"
-                    else "\"${cmd.target}\" नहीं मिला"
-                )
+            is VoiceCommand.LongPressText -> smartWaitForTextCandidates(cmd.target, CandidateMode.LONG_CLICKABLE) { candidates ->
+                done(resolveTargetedTextCandidates(cmd.target, candidates, DisambigAction.LONG_PRESS))
             }
             else -> done(executeOneSync(cmd))
         }
@@ -1319,7 +1391,9 @@ class VaaniAccessibilityService : AccessibilityService() {
             val top = decision.shown.firstOrNull()?.item ?: return "\"$text\" नहीं मिला"
             return evaluateAndClickNode(text, top)
         }
+        clearPendingNumberAction(hideBadges = false)
         val shownNodes = decision.shown.map { it.item }
+        pendingDisambigAction = DisambigAction.CLICK
         disambiguationNodes = shownNodes
         pendingDisambigPackage = currentForegroundPackage().orEmpty()
         pendingDisambigExpiresAtMs = SystemClock.uptimeMillis() + 10_000L
@@ -1411,14 +1485,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         is VoiceCommand.LongPressNumber -> longPressNumber(cmd.number)
         is VoiceCommand.ScrollToEdge -> performScrollToEdgeSync(cmd.toTop)
         is VoiceCommand.SwipeOnText -> {
-            val node = findClickableTextCandidates(cmd.target).firstOrNull()?.node
-            if (node != null && swipeOnNode(node, cmd.direction)) "\"${cmd.target}\" पर स्वाइप हो गया ✓"
-            else "\"${cmd.target}\" नहीं मिला"
+            val candidates = findActionableTextCandidates(cmd.target, CandidateMode.SWIPEABLE)
+            resolveTargetedTextCandidates(cmd.target, candidates, disambigActionForSwipe(cmd.direction))
         }
         is VoiceCommand.LongPressText -> {
-            val node = findClickableTextCandidates(cmd.target).firstOrNull()?.node
-            if (node != null && performLongPressOnNode(node)) "\"${cmd.target}\" को दबाए रखा ✓"
-            else "\"${cmd.target}\" नहीं मिला"
+            val candidates = findActionableTextCandidates(cmd.target, CandidateMode.LONG_CLICKABLE)
+            resolveTargetedTextCandidates(cmd.target, candidates, DisambigAction.LONG_PRESS)
         }
         VoiceCommand.ShowNumbers -> when {
             !isNumberBadgesEnabled(this) ->
@@ -1619,6 +1691,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun clearDisambiguationState() {
         disambiguationNodes = emptyList()
+        pendingDisambigAction = DisambigAction.CLICK
         pendingDisambigPackage = ""
         pendingDisambigExpiresAtMs = 0L
         if (::mainHandler.isInitialized) {
@@ -1690,11 +1763,14 @@ class VaaniAccessibilityService : AccessibilityService() {
      * nahi banta.
      */
     private fun findClickableTextNode(rawText: String): TextMatch {
-        val sorted = findClickableTextCandidates(rawText)
+        val sorted = findActionableTextCandidates(rawText, CandidateMode.CLICKABLE)
         return TextMatch(sorted.firstOrNull()?.node, sorted.size)
     }
 
-    private fun findClickableTextCandidates(rawText: String): List<ScoredNode> {
+    private fun findActionableTextCandidates(
+        rawText: String,
+        mode: CandidateMode = CandidateMode.CLICKABLE
+    ): List<ScoredNode> {
         val root = rootInActiveWindow ?: return emptyList()
         val query = rawText.trim().lowercase()
         val candidates = HindiDictionary.buttonCandidates(query)
@@ -1702,7 +1778,18 @@ class VaaniAccessibilityService : AccessibilityService() {
         val scored = LinkedHashMap<String, ScoredNode>()
         fun consider(node: AccessibilityNodeInfo, score: Double) {
             if (node.isPassword) return
-            val clickable = clickableAncestor(node) ?: return
+            val clickable = when (mode) {
+                CandidateMode.CLICKABLE -> clickableAncestor(node) ?: return
+                CandidateMode.LONG_CLICKABLE -> actionableAncestor(node, includeLongClickable = true) ?: return
+                CandidateMode.SWIPEABLE -> clickableAncestor(node)
+                    ?: actionableAncestor(node, includeLongClickable = true)
+                    ?: resolveSwipeRowAncestor(node)
+                    ?: run {
+                        val b = Rect()
+                        node.getBoundsInScreen(b)
+                        if (node.isVisibleToUser && b.width() >= 20 && b.height() >= 20) node else return
+                    }
+            }
             val bounds = Rect()
             clickable.getBoundsInScreen(bounds)
             // Dedupe clickable target se — ek hi button kai baar na gine.
@@ -2197,6 +2284,12 @@ class VaaniAccessibilityService : AccessibilityService() {
         val stroke = GestureDescription.StrokeDescription(path, 0, GesturePolicy.GESTURE_DURATION_MS)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                mainHandler.post {
+                    gestureTrailOverlay?.showLine(pts.startX, pts.startY, pts.endX, pts.endY, 280L)
+                }
+            }
+
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 val cmdName = if (kind == GestureKind.SCROLL) "Scroll" else "Swipe"
                 DebugLogStore.record(
@@ -2241,39 +2334,128 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
 
-    private fun resolveNumberNode(number: Int): AccessibilityNodeInfo? {
-        if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
-            showNumbersInternal()
+    private fun setPendingNumberAction(action: PendingNumberAction) {
+        clearDisambiguationState()
+        pendingNumberAction = action
+        pendingNumberActionExpiresAtMs = SystemClock.uptimeMillis() + NumberActionPolicy.EXPIRY_MS
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingNumberActionTimeoutRunnable)
+            mainHandler.postDelayed(pendingNumberActionTimeoutRunnable, NumberActionPolicy.EXPIRY_MS)
         }
-        return numberedNodes.getOrNull(number - 1)
+    }
+
+    private fun clearPendingNumberAction(hideBadges: Boolean = true) {
+        pendingNumberAction = null
+        pendingNumberActionExpiresAtMs = 0L
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingNumberActionTimeoutRunnable)
+        }
+        if (hideBadges) {
+            if (::overlayManager.isInitialized) overlayManager.hideNumbers()
+            numberedNodes = emptyList()
+        }
+    }
+
+    private fun disambigActionForSwipe(direction: ScrollDirection): DisambigAction = when (direction) {
+        ScrollDirection.LEFT -> DisambigAction.SWIPE_LEFT
+        ScrollDirection.RIGHT -> DisambigAction.SWIPE_RIGHT
+        ScrollDirection.UP -> DisambigAction.SWIPE_UP
+        ScrollDirection.DOWN -> DisambigAction.SWIPE_DOWN
+    }
+
+    private fun executeDisambigAction(label: String, node: AccessibilityNodeInfo, action: DisambigAction): String = when (action) {
+        DisambigAction.CLICK -> evaluateAndClickNode(label, node)
+        DisambigAction.SWIPE_LEFT -> if (swipeOnNode(node, ScrollDirection.LEFT)) "$label पर स्वाइप हो गया ✓" else "$label पर स्वाइप नहीं हो पाया"
+        DisambigAction.SWIPE_RIGHT -> if (swipeOnNode(node, ScrollDirection.RIGHT)) "$label पर स्वाइप हो गया ✓" else "$label पर स्वाइप नहीं हो पाया"
+        DisambigAction.SWIPE_UP -> if (swipeOnNode(node, ScrollDirection.UP)) "$label पर स्वाइप हो गया ✓" else "$label पर स्वाइप नहीं हो पाया"
+        DisambigAction.SWIPE_DOWN -> if (swipeOnNode(node, ScrollDirection.DOWN)) "$label पर स्वाइप हो गया ✓" else "$label पर स्वाइप नहीं हो पाया"
+        DisambigAction.LONG_PRESS -> if (performLongPressOnNode(node)) "$label को दबाए रखा ✓" else "$label पर लॉन्ग प्रेस नहीं हो पाया"
+    }
+
+    private fun resolveTargetedTextCandidates(
+        target: String,
+        candidates: List<ScoredNode>,
+        action: DisambigAction
+    ): String {
+        if (candidates.isEmpty()) return "\"$target\" नहीं मिला"
+        val mapped = candidates.map { s ->
+            val r = Rect()
+            s.node.getBoundsInScreen(r)
+            DisambigCandidate(s.node, s.score, r.width(), r.height(), s.top, s.left)
+        }
+        val decision = DisambiguationPolicy.evaluate(mapped)
+        if (!decision.needsDisambiguation) {
+            val top = decision.shown.firstOrNull()?.item ?: return "\"$target\" नहीं मिला"
+            return executeDisambigAction("\"$target\"", top, action)
+        }
+        clearPendingNumberAction(hideBadges = false)
+        val shownNodes = decision.shown.map { it.item }
+        pendingDisambigAction = action
+        disambiguationNodes = shownNodes
+        pendingDisambigPackage = currentForegroundPackage().orEmpty()
+        pendingDisambigExpiresAtMs = SystemClock.uptimeMillis() + 10_000L
+        if (::mainHandler.isInitialized) {
+            mainHandler.removeCallbacks(pendingDisambigTimeoutRunnable)
+            mainHandler.postDelayed(pendingDisambigTimeoutRunnable, 10_000L)
+        }
+        overlayManager.showNumbers(shownNodes)
+        val count = shownNodes.size
+        val prompt = "कौन-सा? 1 से $count बोलें (या 'रद्द करो')"
+        feedbackPillManager?.showMessage(prompt)
+        return prompt
     }
 
     private fun swipeOnNumber(number: Int, direction: ScrollDirection): String {
-        val node = resolveNumberNode(number) ?: return "नंबर $number नहीं मिला"
+        if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
+            if (!showNumbersInternal()) return "स्क्रीन पर कुछ नहीं मिला"
+            setPendingNumberAction(PendingNumberAction.Swipe(direction))
+            return "नंबर दिख रहे हैं — अब नंबर बोलें (या 'रद्द करो')"
+        }
+        val node = numberedNodes.getOrNull(number - 1) ?: return "नंबर $number नहीं मिला"
         return if (swipeOnNode(node, direction)) "नंबर $number पर स्वाइप हो गया ✓" else "नंबर $number पर स्वाइप नहीं हो पाया"
     }
 
     private fun longPressNumber(number: Int): String {
-        val node = resolveNumberNode(number) ?: return "नंबर $number नहीं मिला"
+        if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
+            if (!showNumbersInternal()) return "स्क्रीन पर कुछ नहीं मिला"
+            setPendingNumberAction(PendingNumberAction.LongPress)
+            return "नंबर दिख रहे हैं — अब नंबर बोलें (या 'रद्द करो')"
+        }
+        val node = numberedNodes.getOrNull(number - 1) ?: return "नंबर $number नहीं मिला"
         return if (performLongPressOnNode(node)) "नंबर $number को दबाए रखा ✓" else "नंबर $number पर लॉन्ग प्रेस नहीं हो पाया"
     }
 
-    private fun resolveSwipeBounds(node: AccessibilityNodeInfo): Rect {
+    private fun actionableAncestor(node: AccessibilityNodeInfo, includeLongClickable: Boolean): AccessibilityNodeInfo? {
+        var current: AccessibilityNodeInfo? = node
+        while (current != null) {
+            if (current.isClickable || (includeLongClickable && current.isLongClickable)) return current
+            current = current.parent
+        }
+        return null
+    }
+
+    private fun resolveSwipeRowAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val dm = resources.displayMetrics
         val sw = dm.widthPixels
         val sh = dm.heightPixels
+        if (sw <= 0 || sh <= 0) return null
         var curr: AccessibilityNodeInfo? = node
-        val fallbackBounds = Rect()
-        node.getBoundsInScreen(fallbackBounds)
         while (curr != null) {
             val r = Rect()
             curr.getBoundsInScreen(r)
-            if (sw > 0 && sh > 0 && r.width() >= sw * 0.5f && r.height() in 20..(sh * 0.45f).toInt()) {
-                return r
+            if (r.width() >= sw * 0.5f && r.height() in 20..(sh * 0.45f).toInt()) {
+                return curr
             }
             curr = curr.parent
         }
-        return fallbackBounds
+        return null
+    }
+
+    private fun resolveSwipeBounds(node: AccessibilityNodeInfo): Rect {
+        val row = resolveSwipeRowAncestor(node)
+        val out = Rect()
+        (row ?: node).getBoundsInScreen(out)
+        return out
     }
 
     private fun swipeOnNode(node: AccessibilityNodeInfo, direction: ScrollDirection): Boolean {
@@ -2286,14 +2468,28 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, GesturePolicy.GESTURE_DURATION_MS)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        return dispatchGesture(gesture, null, null)
+        val cb = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                mainHandler.post {
+                    gestureTrailOverlay?.showLine(pts.startX, pts.startY, pts.endX, pts.endY, 280L)
+                }
+            }
+        }
+        return dispatchGesture(gesture, cb, null)
     }
 
     private fun performLongPressOnNode(node: AccessibilityNodeInfo): Boolean {
-        val target = clickableAncestor(node) ?: node
-        if (target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true
+        val target = actionableAncestor(node, includeLongClickable = true) ?: node
         val b = Rect()
         target.getBoundsInScreen(b)
+        if (target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+            if (b.width() > 0 && b.height() > 0) {
+                mainHandler.post {
+                    gestureTrailOverlay?.showRing(b.centerX().toFloat(), b.centerY().toFloat(), 400L)
+                }
+            }
+            return true
+        }
         if (b.width() <= 0 || b.height() <= 0) return false
         val cx = b.centerX().toFloat()
         val cy = b.centerY().toFloat()
@@ -2304,7 +2500,14 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, holdMs)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        return dispatchGesture(gesture, null, null)
+        val cb = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                mainHandler.post {
+                    gestureTrailOverlay?.showRing(cx, cy, 400L)
+                }
+            }
+        }
+        return dispatchGesture(gesture, cb, null)
     }
 
 
