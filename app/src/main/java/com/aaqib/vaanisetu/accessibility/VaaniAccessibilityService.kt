@@ -1717,9 +1717,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun clickNumber(cmd: VoiceCommand.ClickNumber): String {
         if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
-            if (!showNumbersInternal()) {
-                return if (cmd.isLast) "आखिरी नंबर नहीं मिला" else "नंबर ${cmd.number} नहीं मिला"
-            }
+            return "स्क्रीन पर नंबर नहीं दिख रहे — पहले 'नंबर दिखाओ' बोलें"
         }
         val node = if (cmd.isLast) {
             numberedNodes.lastOrNull()
@@ -2411,9 +2409,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun swipeOnNumber(number: Int, direction: ScrollDirection): String {
         if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
-            if (!showNumbersInternal()) return "स्क्रीन पर कुछ नहीं मिला"
-            setPendingNumberAction(PendingNumberAction.Swipe(direction))
-            return "नंबर दिख रहे हैं — अब नंबर बोलें (या 'रद्द करो')"
+            return "स्क्रीन पर नंबर नहीं दिख रहे — पहले 'नंबर दिखाओ' बोलें"
         }
         val node = numberedNodes.getOrNull(number - 1) ?: return "नंबर $number नहीं मिला"
         return if (swipeOnNode(node, direction)) "नंबर $number पर स्वाइप हो गया ✓" else "नंबर $number पर स्वाइप नहीं हो पाया"
@@ -2421,9 +2417,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun longPressNumber(number: Int): String {
         if (!overlayManager.isShowing() || numberedNodes.isEmpty()) {
-            if (!showNumbersInternal()) return "स्क्रीन पर कुछ नहीं मिला"
-            setPendingNumberAction(PendingNumberAction.LongPress)
-            return "नंबर दिख रहे हैं — अब नंबर बोलें (या 'रद्द करो')"
+            return "स्क्रीन पर नंबर नहीं दिख रहे — पहले 'नंबर दिखाओ' बोलें"
         }
         val node = numberedNodes.getOrNull(number - 1) ?: return "नंबर $number नहीं मिला"
         return if (performLongPressOnNode(node)) "नंबर $number को दबाए रखा ✓" else "नंबर $number पर लॉन्ग प्रेस नहीं हो पाया"
@@ -2515,8 +2509,24 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
 
+    private fun captureScrollFingerprint(node: AccessibilityNodeInfo): String {
+        val sb = StringBuilder()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 4 || sb.length > 240) return
+            val t = n.text?.toString()?.trim()
+            if (!t.isNullOrEmpty()) sb.append(t).append('|')
+            for (i in 0 until n.childCount) {
+                val c = n.getChild(i) ?: continue
+                walk(c, depth + 1)
+            }
+        }
+        walk(node, 0)
+        return sb.toString()
+    }
+
     private fun performScrollToEdgeSync(toTop: Boolean): String {
         val successMsg = if (toTop) "सबसे ऊपर पहुँच गए ✓" else "सबसे नीचे पहुँच गए ✓"
+        val limitMsg = if (toTop) "काफ़ी ऊपर आ गए — और जाने के लिए दोबारा बोलें" else "काफ़ी नीचे आ गए — और जाने के लिए दोबारा बोलें"
         val root = rootInActiveWindow ?: return "स्क्रॉल नहीं हो पाया"
         val target = findVerticalScrollable(root)
         if (target != null) {
@@ -2525,16 +2535,14 @@ class VaaniAccessibilityService : AccessibilityService() {
             } else {
                 AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
             }
-            var moved = false
-            for (i in 0 until 5) {
-                if (!target.performAction(action)) break
-                moved = true
+            for (i in 0 until 40) {
+                if (!target.performAction(action)) return successMsg
             }
-            return if (moved) successMsg else successMsg
+            return limitMsg
         }
         val dir = if (toTop) ScrollDirection.UP else ScrollDirection.DOWN
         return if (dispatchDirectionalGesture(GestureKind.SCROLL, dir, allowScrollFallback = false)) {
-            successMsg
+            limitMsg
         } else {
             "स्क्रॉल नहीं हो पाया"
         }
@@ -2542,36 +2550,53 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun performScrollToEdgeAsync(toTop: Boolean, done: (String) -> Unit) {
         val successMsg = if (toTop) "सबसे ऊपर पहुँच गए ✓" else "सबसे नीचे पहुँच गए ✓"
-        fun step(iter: Int, movedOnce: Boolean) {
-            if (iter >= 5) {
-                done(if (movedOnce) successMsg else "स्क्रॉल नहीं हो पाया")
+        val limitMsg = if (toTop) "काफ़ी ऊपर आ गए — और जाने के लिए दोबारा बोलें" else "काफ़ी नीचे आ गए — और जाने के लिए दोबारा बोलें"
+        val maxNodeSteps = 40
+        val maxGestureSteps = 15
+
+        fun step(iter: Int, prevFp: String, unchangedCount: Int, gestureMode: Boolean) {
+            if (chainCancelled) {
+                done("रद्द किया ✓")
                 return
             }
             val root = rootInActiveWindow
-            val target = if (root != null) findVerticalScrollable(root) else null
+            val target = if (!gestureMode && root != null) findVerticalScrollable(root) else null
             if (target != null) {
+                if (iter >= maxNodeSteps) {
+                    done(limitMsg)
+                    return
+                }
+                val fp = captureScrollFingerprint(target)
+                val nextUnchanged = if (iter > 0 && fp == prevFp) unchangedCount + 1 else 0
+                if (nextUnchanged >= 2) {
+                    done(successMsg)
+                    return
+                }
                 val action = if (toTop) {
                     AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                 } else {
                     AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                 }
-                val ok = target.performAction(action)
-                if (!ok) {
-                    done(if (movedOnce) successMsg else successMsg)
+                if (!target.performAction(action)) {
+                    done(successMsg)
                     return
                 }
-                mainHandler.postDelayed({ step(iter + 1, true) }, 180L)
+                mainHandler.postDelayed({ step(iter + 1, fp, nextUnchanged, false) }, 60L)
             } else {
+                if (iter >= maxGestureSteps) {
+                    done(limitMsg)
+                    return
+                }
                 val dir = if (toTop) ScrollDirection.UP else ScrollDirection.DOWN
                 val ok = dispatchDirectionalGesture(GestureKind.SCROLL, dir, allowScrollFallback = false)
                 if (!ok) {
-                    done(if (movedOnce) successMsg else "स्क्रॉल नहीं हो पाया")
+                    done(if (iter > 0) successMsg else "स्क्रॉल नहीं हो पाया")
                     return
                 }
-                mainHandler.postDelayed({ step(iter + 1, true) }, 320L)
+                mainHandler.postDelayed({ step(iter + 1, "", 0, true) }, 280L)
             }
         }
-        step(0, false)
+        step(0, "", 0, false)
     }
 
     private fun findHorizontalScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {

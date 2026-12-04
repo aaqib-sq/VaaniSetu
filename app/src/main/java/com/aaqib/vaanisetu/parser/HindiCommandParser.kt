@@ -225,6 +225,9 @@ object HindiCommandParser {
     private fun matchesRoot(token: String, roots: Set<String>): Boolean {
         val t = token.lowercase()
         if (t in roots) return true
+        if (HindiDictionary.hindiNumberWords.containsKey(t) || Regex("^\\d+$").matches(t)) {
+            return false
+        }
         return roots.any { PhoneticNormalizer.similarity(t, it) >= 0.72 }
     }
 
@@ -867,19 +870,19 @@ object HindiCommandParser {
     private fun parseTargetedSwipe(rawTrimmed: String, lower: String): VoiceCommand? {
         val dirGroup = "बाएं|बाएँ|बाएं तरफ|बाएँ तरफ|बाईं तरफ|बाई तरफ|लेफ्ट|दाएं|दाएँ|दाएं तरफ|दाएँ तरफ|दाहिनी तरफ|दाहिनी|दाईं तरफ|दाई तरफ|राइट|ऊपर की तरफ|ऊपर|अप|नीचे की तरफ|नीचे|डाउन|left|right|up|down"
         val hiRx = Regex("^(.+?)\\s+(?:पर|को)\\s+($dirGroup)\\s+स्वाइप(?:\\s+करो)?$")
-        hiRx.find(rawTrimmed)?.let { m ->
+        hiRx.find(lower)?.let { m ->
             val target = m.groupValues[1].trim()
             val dir = parseDirectionWord(m.groupValues[2].lowercase()) ?: return null
             if (target.isNotEmpty()) return parseTargetedTarget(target, dir)
         }
         val enRx1 = Regex("^swipe\\s+(left|right|up|down)\\s+(?:on\\s+)?(.+?)$", RegexOption.IGNORE_CASE)
-        enRx1.find(rawTrimmed)?.let { m ->
+        enRx1.find(lower)?.let { m ->
             val dir = parseDirectionWord(m.groupValues[1].lowercase()) ?: return null
             val target = m.groupValues[2].trim()
             if (target.isNotEmpty()) return parseTargetedTarget(target, dir)
         }
         val enRx2 = Regex("^swipe\\s+(\\d+)\\s+(left|right|up|down)$", RegexOption.IGNORE_CASE)
-        enRx2.find(rawTrimmed)?.let { m ->
+        enRx2.find(lower)?.let { m ->
             val dir = parseDirectionWord(m.groupValues[2].lowercase()) ?: return null
             return parseTargetedTarget(m.groupValues[1], dir)
         }
@@ -887,10 +890,10 @@ object HindiCommandParser {
     }
 
     private fun parseTargetedLongPress(rawTrimmed: String, lower: String): VoiceCommand? {
-        val hiRx = Regex("^(.+?)\\s+(?:को\\s+दबाए\\s+रखो|पर\\s+लॉन्ग\\s+प्रेस(?:\\s+करो)?)$")
+        val hiRx = Regex("^(.+?)\\s+(?:को|पर)\\s+(?:दबाए\\s+रखो|लॉन्ग\\s+प्रेस(?:\\s+करो)?)$")
         val enRx = Regex("^long\\s+press\\s+(?:on\\s+)?(.+?)$", RegexOption.IGNORE_CASE)
-        val rawTarget = hiRx.find(rawTrimmed)?.groupValues?.get(1)?.trim()
-            ?: enRx.find(rawTrimmed)?.groupValues?.get(1)?.trim()
+        val rawTarget = hiRx.find(lower)?.groupValues?.get(1)?.trim()
+            ?: enRx.find(lower)?.groupValues?.get(1)?.trim()
             ?: return null
         if (rawTarget.isEmpty()) return null
         val digitOnly = rawTarget.map { devanagariDigits[it] ?: it }.joinToString("")
