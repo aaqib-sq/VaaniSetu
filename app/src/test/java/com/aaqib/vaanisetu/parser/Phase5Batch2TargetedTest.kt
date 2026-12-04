@@ -28,7 +28,7 @@ class Phase5Batch2TargetedTest {
 
         // Negative: all Unknown -> null
         assertNull(
-            NBestPolicy.selectFallback(listOf("कुछ भी", "पता नहीं")) {
+            NBestPolicy.selectFallback(listOf("कुछ भी", "अजीब बात")) {
                 HindiCommandParser.parseChainWithNorm(it)
             }
         )
@@ -75,6 +75,14 @@ class Phase5Batch2TargetedTest {
         assertEquals(
             VoiceCommand.SwipeOnNumber(4, ScrollDirection.RIGHT),
             HindiCommandParser.parseSingle("swipe right on 4")
+        )
+        assertEquals(
+            VoiceCommand.SwipeOnText("राहुल", ScrollDirection.RIGHT),
+            HindiCommandParser.parseSingle("swipe right on राहुल")
+        )
+        assertEquals(
+            VoiceCommand.ToggleTorch(true),
+            HindiCommandParser.parseSingle("torch on")
         )
         assertEquals(
             VoiceCommand.SwipeOnNumber(4, ScrollDirection.LEFT),

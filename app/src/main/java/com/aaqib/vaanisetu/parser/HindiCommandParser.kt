@@ -249,9 +249,14 @@ object HindiCommandParser {
      * ka on/off-words se match (exact ya phonetic) mile to true.
      * "आवाज़ बंद करो" yahan nahi aata: "आवाज़" torch-words se nahi milta.
      */
+    private val torchDirectionExclusions = setOf(
+        "right", "left", "up", "down", "राइट", "लेफ्ट"
+    )
+
     private fun matchesTorchPhrase(lower: String, stateWords: List<String>): Boolean {
         val tokens = lower.split(" ").filter { it.isNotEmpty() }
         val hasTorchWord = tokens.any { token ->
+            if (token in torchDirectionExclusions) return@any false
             torchWords.any { w ->
                 token == w || PhoneticNormalizer.similarity(token, w) >= 0.72
             }
