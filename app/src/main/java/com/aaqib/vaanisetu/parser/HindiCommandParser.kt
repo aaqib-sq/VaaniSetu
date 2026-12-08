@@ -892,8 +892,10 @@ object HindiCommandParser {
     private fun parseTargetedLongPress(rawTrimmed: String, lower: String): VoiceCommand? {
         val hiRx = Regex("^(.+?)\\s+(?:को|पर)\\s+(?:दबाए\\s+रखो|लॉन्ग\\s+प्रेस(?:\\s+करो)?)$")
         val enRx = Regex("^long\\s+press\\s+(?:on\\s+)?(.+?)$", RegexOption.IGNORE_CASE)
+        val enSuffixRx = Regex("^(.+?)\\s+(?:(?:को|पर)\\s+)?long\\s+press(?:\\s+(?:करो|कर\\s+दो|karo))?$", RegexOption.IGNORE_CASE)
         val rawTarget = hiRx.find(lower)?.groupValues?.get(1)?.trim()
             ?: enRx.find(lower)?.groupValues?.get(1)?.trim()
+            ?: enSuffixRx.find(lower)?.groupValues?.get(1)?.trim()
             ?: return null
         if (rawTarget.isEmpty()) return null
         val digitOnly = rawTarget.map { devanagariDigits[it] ?: it }.joinToString("")

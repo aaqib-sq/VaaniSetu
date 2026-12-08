@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var swContinuous: Switch
     private lateinit var swNumberBadges: Switch
     private lateinit var swFeedbackPill: Switch
+    private lateinit var swOnlineSpeech: Switch
     private lateinit var btnNavMic: ImageButton
     private lateinit var btnNavMacros: ImageButton
     private lateinit var btnNavSettings: ImageButton
@@ -198,6 +199,7 @@ class MainActivity : AppCompatActivity() {
         swContinuous = findViewById(R.id.swContinuous)
         swNumberBadges = findViewById(R.id.swNumberBadges)
         swFeedbackPill = findViewById(R.id.swFeedbackPill)
+        swOnlineSpeech = findViewById(R.id.swOnlineSpeech)
         btnNavMic = findViewById(R.id.btnNavMic)
         btnNavMacros = findViewById(R.id.btnNavMacros)
         btnNavSettings = findViewById(R.id.btnNavSettings)
@@ -231,6 +233,11 @@ class MainActivity : AppCompatActivity() {
         swFeedbackPill.setOnCheckedChangeListener { _, checked ->
             VaaniAccessibilityService.setFeedbackPillEnabled(this, checked)
         }
+        swOnlineSpeech.setOnCheckedChangeListener { _, checked ->
+            VaaniAccessibilityService.setOnlineSpeechEnabled(this, checked)
+            refreshSpeechButtons()
+            VaaniAccessibilityService.reloadSpeechEngine()
+        }
         btnAddMacro.setOnClickListener { showAddMacroDialog() }
 
         onBackPressedDispatcher.addCallback(this, tabBackCallback)
@@ -241,6 +248,7 @@ class MainActivity : AppCompatActivity() {
         refreshContinuousSwitch()
         refreshNumberBadgesSwitch()
         refreshPillSwitch()
+        refreshOnlineSpeechSwitch()
         refreshMacroList()
         refreshSpeechButtons()
         requestNotificationPermissionIfNeeded()
@@ -287,6 +295,7 @@ class MainActivity : AppCompatActivity() {
         refreshContinuousSwitch()
         refreshNumberBadgesSwitch()
         refreshPillSwitch()
+        refreshOnlineSpeechSwitch()
         refreshMacroList()
         refreshSpeechButtons()
         syncListeningUi(VaaniAccessibilityService.isListening())
@@ -823,6 +832,7 @@ class MainActivity : AppCompatActivity() {
         swContinuous.text = UiLanguage.t(this, "continuous")
         swNumberBadges.text = UiLanguage.t(this, "numberBadges")
         swFeedbackPill.text = UiLanguage.t(this, "pillSwitch")
+        swOnlineSpeech.text = UiLanguage.t(this, "onlineSpeechSwitch")
 
         tvRowAccessibilityTitle.text = UiLanguage.t(this, "a11ySettingsButton")
         tvRowEngineTitle.text = UiLanguage.t(this, "enginePrefix").trim().removeSuffix(":")
@@ -901,12 +911,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshSpeechButtons() {
-        tvRowEngineValue.text = SpeechEngineConfig.engineLabel(
-            this, SpeechEngineConfig.getEngineId(this)
-        )
+        val online = VaaniAccessibilityService.isOnlineSpeechEnabled(this)
+        if (online) {
+            rowSpeechEngine.isEnabled = false
+            rowSpeechEngine.alpha = 0.55f
+            tvRowEngineValue.text = UiLanguage.t(this, "onlineSpeechOverride")
+        } else {
+            rowSpeechEngine.isEnabled = true
+            rowSpeechEngine.alpha = 1.0f
+            tvRowEngineValue.text = SpeechEngineConfig.engineLabel(
+                this, SpeechEngineConfig.getEngineId(this)
+            )
+        }
         tvRowLangValue.text = SpeechEngineConfig.languageLabel(
             this, SpeechEngineConfig.getLanguageMode(this)
         )
+    }
+
+    private fun refreshOnlineSpeechSwitch() {
+        val enabled = VaaniAccessibilityService.isOnlineSpeechEnabled(this)
+        if (swOnlineSpeech.isChecked != enabled) swOnlineSpeech.isChecked = enabled
     }
 
     private fun showEnginePickerDialog() {

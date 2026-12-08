@@ -461,6 +461,16 @@ object UiLanguage {
             ENGLISH to "App Info",
             HINGLISH to "App Info",
             HINDI to "App Info खोलें"
+        ),
+        "onlineSpeechSwitch" to mapOf(
+            ENGLISH to "Online Voice (Better Hinglish)",
+            HINGLISH to "Online Voice (Behtar Hinglish)",
+            HINDI to "ऑनलाइन वॉइस (बेहतर हिंदी+इंग्लिश)"
+        ),
+        "onlineSpeechOverride" to mapOf(
+            ENGLISH to "Online Cloud (Override)",
+            HINGLISH to "Online Cloud (Override)",
+            HINDI to "ऑनलाइन क्लाउड (सक्रिय)"
         )
     )
 }

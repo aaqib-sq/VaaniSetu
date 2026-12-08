@@ -18,6 +18,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
+import com.aaqib.vaanisetu.accessibility.VaaniAccessibilityService
 import com.aaqib.vaanisetu.ui.UiLanguage
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -57,6 +58,11 @@ class HindiSpeechEngine(
     private var isListening = false
     private var usingOnDevice = false
 
+    var tempOfflineFallback: Boolean = false
+        private set
+
+    private var currentResolvedMode: ResolvedSpeechMode = ResolvedSpeechMode.ON_DEVICE
+
     // Segmented continuous pipe state (API 33+)
     private var segmentedSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     private var segmentedSessionActive = false
@@ -81,14 +87,31 @@ class HindiSpeechEngine(
 
     fun recentOpsSummary(): String = synchronized(opRing) { opRing.joinToString(" -> ") }
 
+    fun activateTempOfflineFallback() {
+        tempOfflineFallback = true
+        try { recognizer?.destroy() } catch (_: Exception) {}
+        recognizer = null
+    }
+
+    fun resetTempOfflineFallback() {
+        tempOfflineFallback = false
+    }
+
     fun activeRecognizerSummary(): String {
         return try {
             val engineId = SpeechEngineConfig.getEngineId(context)
-            if (engineId.startsWith("component:")) {
+            val base = if (engineId.startsWith("component:")) {
                 val pkg = ComponentName.unflattenFromString(engineId.removePrefix("component:"))?.packageName ?: engineId
                 val ver = try { context.packageManager.getPackageInfo(pkg, 0).versionName ?: "?" } catch (_: Exception) { "?" }
                 "$pkg:$ver"
             } else engineId
+            val modeTag = when {
+                tempOfflineFallback -> "online->offline"
+                currentResolvedMode == ResolvedSpeechMode.ONLINE_CLOUD -> "online"
+                currentResolvedMode == ResolvedSpeechMode.ON_DEVICE -> "on_device"
+                else -> "sys_offline"
+            }
+            "$base|$modeTag"
         } catch (_: Exception) {
             "unknown"
         }
@@ -130,9 +153,17 @@ class HindiSpeechEngine(
         pendingRetryRunnable = null
         val engineId = SpeechEngineConfig.getEngineId(context)
         val languageMode = SpeechEngineConfig.getLanguageMode(context)
-        ensureRecognizer(engineId)
+        val onlineEnabled = VaaniAccessibilityService.isOnlineSpeechEnabled(context)
+        val resolvedMode = SpeechModePolicy.resolveMode(onlineEnabled, tempOfflineFallback, canUseOnDevice)
+        if (resolvedMode != currentResolvedMode) {
+            try { recognizer?.destroy() } catch (_: Exception) {}
+            recognizer = null
+        }
+        currentResolvedMode = resolvedMode
+        ensureRecognizer(engineId, resolvedMode)
 
-        val usePipe = segmentedSupported &&
+        val usePipe = (resolvedMode != ResolvedSpeechMode.ONLINE_CLOUD) &&
+            segmentedSupported &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             hasMicPermission()
 
@@ -167,6 +198,16 @@ class HindiSpeechEngine(
                             RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
                             arrayListOf("hi-IN", "en-IN")
                         )
+                        if (resolvedMode == ResolvedSpeechMode.ONLINE_CLOUD) {
+                            putExtra(
+                                RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+                                RecognizerIntent.LANGUAGE_SWITCH_BALANCED
+                            )
+                            putExtra(
+                                RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
+                                arrayListOf("hi-IN", "en-IN")
+                            )
+                        }
                     }
                 }
                 else -> {
@@ -198,7 +239,7 @@ class HindiSpeechEngine(
                 )
             }
 
-            if (!usingOnDevice) {
+            if (resolvedMode != ResolvedSpeechMode.ONLINE_CLOUD) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
         }
@@ -349,12 +390,24 @@ class HindiSpeechEngine(
         audioThread = null
     }
 
-    private fun ensureRecognizer(engineId: String) {
+    private fun ensureRecognizer(engineId: String, mode: ResolvedSpeechMode) {
         if (recognizer != null) return
-        val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         recognizer = when {
-            engineId == SpeechEngineConfig.ENGINE_ON_DEVICE && canUseOnDevice -> {
+            mode == ResolvedSpeechMode.ONLINE_CLOUD -> {
+                usingOnDevice = false
+                if (engineId.startsWith("component:") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val component = ComponentName.unflattenFromString(engineId.removePrefix("component:"))
+                    try {
+                        if (component != null) SpeechRecognizer.createSpeechRecognizer(context, component)
+                        else SpeechRecognizer.createSpeechRecognizer(context)
+                    } catch (_: Exception) {
+                        SpeechRecognizer.createSpeechRecognizer(context)
+                    }
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+            }
+            mode == ResolvedSpeechMode.ON_DEVICE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 usingOnDevice = true
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
             }

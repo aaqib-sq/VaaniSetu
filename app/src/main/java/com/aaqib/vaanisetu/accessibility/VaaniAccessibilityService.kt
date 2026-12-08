@@ -104,18 +104,10 @@ class VaaniAccessibilityService : AccessibilityService() {
     private val pendingDisambigTimeoutRunnable = Runnable {
         if (disambiguationNodes.isNotEmpty()) {
             clearDisambiguationState()
-        clearPendingNumberAction(hideBadges = true)
             feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
         }
     }
-    private var pendingNumberAction: PendingNumberAction? = null
-    private var pendingNumberActionExpiresAtMs: Long = 0L
-    private val pendingNumberActionTimeoutRunnable = Runnable {
-        if (pendingNumberAction != null) {
-            clearPendingNumberAction(hideBadges = true)
-            feedbackPillManager?.showMessage("समय खत्म हो गया — रद्द किया")
-        }
-    }
+    private var suppressNextErrorPill: Boolean = false
 
     /** Continuous session chal rahi hai ya nahi (toggle se band hone tak). */
     private var listeningSessionActive = false
@@ -301,7 +293,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         unregisterAudioModeListener()
         unregisterScreenReceiver()
         hideReadyNotification()
-        clearPendingNumberAction(hideBadges = true)
+        hideNumbers()
         clearDisambiguationState()
         try {
             gestureTrailOverlay?.hide()
@@ -316,7 +308,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         pendingConfirmation = null
         chainCancelled = true
         clearDisambiguationState()
-        clearPendingNumberAction(hideBadges = true)
+        hideNumbers()
         if (::mainHandler.isInitialized) {
             mainHandler.removeCallbacksAndMessages(null)
         }
@@ -815,58 +807,6 @@ class VaaniAccessibilityService : AccessibilityService() {
                 clearDisambiguationState()
             }
         }
-        val numReply = NumberActionPolicy.evaluateReply(
-            pendingNumberAction,
-            pendingNumberActionExpiresAtMs,
-            SystemClock.uptimeMillis(),
-            text,
-            numberedNodes.size
-        )
-        when (numReply) {
-            is NumberActionReply.Execute -> {
-                clearPendingNumberAction(hideBadges = true)
-                val node = numberedNodes.getOrNull(numReply.index)
-                val res = if (node == null) {
-                    "नंबर ${numReply.index + 1} नहीं मिला"
-                } else {
-                    when (val act = numReply.action) {
-                        is PendingNumberAction.Swipe ->
-                            if (swipeOnNode(node, act.direction)) "नंबर ${numReply.index + 1} पर स्वाइप हो गया ✓"
-                            else "नंबर ${numReply.index + 1} पर स्वाइप नहीं हो पाया"
-                        PendingNumberAction.LongPress ->
-                            if (performLongPressOnNode(node)) "नंबर ${numReply.index + 1} को दबाए रखा ✓"
-                            else "नंबर ${numReply.index + 1} पर लॉन्ग प्रेस नहीं हो पाया"
-                    }
-                }
-                DebugLogStore.record(
-                    audioMode = audioMode,
-                    rawTop = text,
-                    nBest = nBest,
-                    normalized = "नंबर ${numReply.index + 1}",
-                    parsedCommand = "PendingNumberAction",
-                    status = if (res.contains("✓")) "SUCCESS" else "FAILED",
-                    detail = res,
-                    musicActive = isAudioMusicActive(),
-                    recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
-                )
-                postStep(onStep, res)
-                feedbackPillManager?.showMessage(res)
-                scheduleContinuousRestart()
-                return
-            }
-            is NumberActionReply.OutOfRange -> {
-                val msg = "सिर्फ़ 1 से ${numReply.maxIndex} बोलें (या 'रद्द करो')"
-                postStep(onStep, msg)
-                feedbackPillManager?.showMessage(msg)
-                scheduleContinuousRestart()
-                return
-            }
-            NumberActionReply.Expired, NumberActionReply.NotAReply -> {
-                if (pendingNumberAction != null) {
-                    clearPendingNumberAction(hideBadges = true)
-                }
-            }
-        }
         if (parsed.firstOrNull() is VoiceCommand.ConfirmAction) {
             handleConfirmNow(onStep, text, nBest, audioMode)
             return
@@ -1009,7 +949,11 @@ class VaaniAccessibilityService : AccessibilityService() {
                     musicActive = isAudioMusicActive(),
                     recognizerInfo = eng?.activeRecognizerSummary().orEmpty()
                 )
-                feedbackPillManager?.showMessage(errorMsg)
+                if (suppressNextErrorPill) {
+                    suppressNextErrorPill = false
+                } else {
+                    feedbackPillManager?.showMessage(errorMsg)
+                }
                 scheduleContinuousRestart()
             },
             onErrorCode = { code ->
@@ -1034,6 +978,32 @@ class VaaniAccessibilityService : AccessibilityService() {
                         }
                     }
                     else -> {
+                        if (SpeechModePolicy.shouldFallbackToOffline(
+                                code,
+                                isOnlineSpeechEnabled(this),
+                                speechEngine?.tempOfflineFallback == true
+                            )
+                        ) {
+                            lastErrorWasRecoverable = true
+                            suppressNextErrorPill = true
+                            speechEngine?.activateTempOfflineFallback()
+                            DebugLogStore.record(
+                                audioMode = "System",
+                                rawTop = "",
+                                nBest = emptyList(),
+                                normalized = "",
+                                parsedCommand = "OnlineFallback",
+                                status = "WARN",
+                                detail = "error=$code -> switched to offline",
+                                musicActive = isAudioMusicActive(),
+                                recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
+                            )
+                            feedbackPillManager?.showMessage("इंटरनेट नहीं — ऑफ़लाइन मोड चालू ✓")
+                            mainHandler.postDelayed({
+                                if (listeningSessionActive) ensureEngine().startListening()
+                            }, 350L)
+                            return@HindiSpeechEngine
+                        }
                         // Baaki error (network/server) — baar-baar retry
                         // karke battery mat khao, session band karo.
                         lastErrorWasRecoverable = false
@@ -1104,6 +1074,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                 feedbackPillManager?.showMessage("कॉल चालू है — अभी नहीं सुन रहा")
                 return
             }
+            engine.resetTempOfflineFallback()
+            suppressNextErrorPill = false
             listeningSessionActive = true
             consecutiveNoMatchCount = 0
             consecutiveRecoverErrors = 0
@@ -1124,6 +1096,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun applyNewSpeechEngine() {
         if (!::mainHandler.isInitialized) return
         mainHandler.post {
+            speechEngine?.resetTempOfflineFallback()
+            suppressNextErrorPill = false
             try {
                 speechEngine?.destroy()
             } catch (e: Exception) {
@@ -1395,7 +1369,6 @@ class VaaniAccessibilityService : AccessibilityService() {
             val top = decision.shown.firstOrNull()?.item ?: return "\"$text\" नहीं मिला"
             return evaluateAndClickNode(text, top)
         }
-        clearPendingNumberAction(hideBadges = false)
         val shownNodes = decision.shown.map { it.item }
         pendingDisambigAction = DisambigAction.CLICK
         disambiguationNodes = shownNodes
@@ -2336,28 +2309,6 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
 
-    private fun setPendingNumberAction(action: PendingNumberAction) {
-        clearDisambiguationState()
-        pendingNumberAction = action
-        pendingNumberActionExpiresAtMs = SystemClock.uptimeMillis() + NumberActionPolicy.EXPIRY_MS
-        if (::mainHandler.isInitialized) {
-            mainHandler.removeCallbacks(pendingNumberActionTimeoutRunnable)
-            mainHandler.postDelayed(pendingNumberActionTimeoutRunnable, NumberActionPolicy.EXPIRY_MS)
-        }
-    }
-
-    private fun clearPendingNumberAction(hideBadges: Boolean = true) {
-        pendingNumberAction = null
-        pendingNumberActionExpiresAtMs = 0L
-        if (::mainHandler.isInitialized) {
-            mainHandler.removeCallbacks(pendingNumberActionTimeoutRunnable)
-        }
-        if (hideBadges) {
-            if (::overlayManager.isInitialized) overlayManager.hideNumbers()
-            numberedNodes = emptyList()
-        }
-    }
-
     private fun disambigActionForSwipe(direction: ScrollDirection): DisambigAction = when (direction) {
         ScrollDirection.LEFT -> DisambigAction.SWIPE_LEFT
         ScrollDirection.RIGHT -> DisambigAction.SWIPE_RIGHT
@@ -2390,7 +2341,6 @@ class VaaniAccessibilityService : AccessibilityService() {
             val top = decision.shown.firstOrNull()?.item ?: return "\"$target\" नहीं मिला"
             return executeDisambigAction("\"$target\"", top, action)
         }
-        clearPendingNumberAction(hideBadges = false)
         val shownNodes = decision.shown.map { it.item }
         pendingDisambigAction = action
         disambiguationNodes = shownNodes
@@ -2687,6 +2637,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         private const val PREFS_NAME = "vaanisetu_prefs"
         private const val KEY_CONTINUOUS_ENABLED = "continuous_enabled"
         private const val KEY_NUMBER_BADGES_ENABLED = "number_badges_enabled"
+        private const val KEY_ONLINE_SPEECH_ENABLED = "online_speech_enabled"
         private const val KEY_FEEDBACK_PILL_ENABLED = "feedback_pill_enabled"
 
         /** Service system mein enabled hai ya nahi (Settings wala sach). */
@@ -2716,6 +2667,18 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
 
         /** Continuous mode on hai ya nahi (default ON). */
+        fun isOnlineSpeechEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ONLINE_SPEECH_ENABLED, false)
+        }
+
+        fun setOnlineSpeechEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ONLINE_SPEECH_ENABLED, enabled)
+                .apply()
+        }
+
         fun isContinuousEnabled(context: Context): Boolean {
             return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_CONTINUOUS_ENABLED, true)

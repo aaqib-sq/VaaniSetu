@@ -362,6 +362,26 @@
                     android:textSize="14sp"
                     android:thumb="@drawable/switch_thumb"
                     android:track="@drawable/switch_track" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="18dp"
+                    android:layout_marginEnd="18dp"
+                    android:background="#1AFFFFFF" />
+
+                <Switch
+                    android:id="@+id/swOnlineSpeech"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:checked="false"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
+                    android:text="Online Voice (Better Hinglish)"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:thumb="@drawable/switch_thumb"
+                    android:track="@drawable/switch_track" />
             </LinearLayout>
 
             <!-- Group 2: App Language, Offline Pack, Accessibility -->
