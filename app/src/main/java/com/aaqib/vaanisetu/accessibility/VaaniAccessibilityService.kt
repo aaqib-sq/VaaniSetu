@@ -45,6 +45,7 @@ import com.aaqib.vaanisetu.parser.ScrollDirection
 import com.aaqib.vaanisetu.parser.VoiceCommand
 import com.aaqib.vaanisetu.voice.CallStateHelper
 import com.aaqib.vaanisetu.voice.HindiSpeechEngine
+import com.aaqib.vaanisetu.voice.SpeechModePolicy
 
 /**
  * VaaniSetu ka AccessibilityService — voice command ko screen action mein badalta hai.
