@@ -162,8 +162,7 @@ class HindiSpeechEngine(
         currentResolvedMode = resolvedMode
         ensureRecognizer(engineId, resolvedMode)
 
-        val usePipe = (resolvedMode != ResolvedSpeechMode.ONLINE_CLOUD) &&
-            segmentedSupported &&
+        val usePipe = segmentedSupported &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             hasMicPermission()
 
@@ -232,10 +231,10 @@ class HindiSpeechEngine(
                 )
             } else {
                 putExtra(
-                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 550L
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L
                 )
                 putExtra(
-                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L
                 )
             }
 

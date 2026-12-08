@@ -965,6 +965,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                         consecutiveNoMatchCount++
                         if (consecutiveNoMatchCount >= 6) {
                             stopListeningSession()
+                        } else {
+                            suppressNextErrorPill = true
                         }
                     }
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
