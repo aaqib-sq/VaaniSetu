@@ -78,6 +78,49 @@ class DebugLogStoreTest {
     }
 
     @Test
+    fun timing_isStoredAndShownInCopyFormat() {
+        DebugLogStore.record(
+            audioMode = "Pipe",
+            rawTop = "ओपन युटुब",
+            nBest = listOf("ओपन युटुब"),
+            normalized = "ओपन युटुब",
+            parsedCommand = "OpenApp(appName=युटुब)",
+            status = "SUCCESS",
+            detail = "खुल गया ✓",
+            timing = "eos>final=420ms final>parse=3ms parse>action=5ms action=120ms action>screen=- total=548ms"
+        )
+        val entry = DebugLogStore.snapshot().single()
+        assertTrue(entry.timing.contains("eos>final=420ms"))
+        assertTrue(DebugLogStore.formatForCopy().contains("timing=eos>final=420ms"))
+        assertTrue(DebugLogStore.formatForDisplay().contains("Timing: eos>final=420ms"))
+    }
+
+    @Test
+    fun updateLastTiming_replacesOnlyLastEntryTiming() {
+        DebugLogStore.record(
+            audioMode = "Pipe", rawTop = "पहला", nBest = listOf("पहला"),
+            normalized = "पहला", parsedCommand = "Unknown", status = "IGNORED",
+            detail = "समझ नहीं आया", timing = "total=10ms"
+        )
+        DebugLogStore.record(
+            audioMode = "Pipe", rawTop = "दूसरा", nBest = listOf("दूसरा"),
+            normalized = "दूसरा", parsedCommand = "OpenApp(appName=युटुब)",
+            status = "SUCCESS", detail = "खुल गया ✓",
+            timing = "action>screen=- total=548ms"
+        )
+        DebugLogStore.updateLastTiming("action>screen=300ms total=848ms")
+        val snap = DebugLogStore.snapshot()
+        assertEquals("total=10ms", snap[0].timing)
+        assertEquals("action>screen=300ms total=848ms", snap[1].timing)
+    }
+
+    @Test
+    fun negative_updateLastTimingOnEmptyStore_doesNotCrash() {
+        DebugLogStore.updateLastTiming("total=1ms")
+        assertEquals(0, DebugLogStore.size())
+    }
+
+    @Test
     fun nBestHypotheses_arePreservedInCopyFormat() {
         DebugLogStore.record(
             audioMode = "Pipe",

@@ -19,6 +19,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 import com.aaqib.vaanisetu.accessibility.VaaniAccessibilityService
+import com.aaqib.vaanisetu.debug.TimingTrace
 import com.aaqib.vaanisetu.ui.UiLanguage
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -44,7 +45,7 @@ class HindiSpeechEngine(
     private val onListeningChanged: (Boolean) -> Unit,
     private val onStatusText: (String) -> Unit,
     private val onPartialText: (String) -> Unit,
-    private val onFinalResults: (List<String>) -> Unit,
+    private val onFinalResults: (List<String>, TimingTrace?) -> Unit,
     private val onErrorText: (String) -> Unit,
     private val onErrorCode: ((Int) -> Unit)? = null,
     private val onShouldRecover: (() -> Boolean)? = null,
@@ -77,6 +78,18 @@ class HindiSpeechEngine(
     @Volatile private var stoppingIntentionally = false
     private var pendingRetryRunnable: Runnable? = null
     private val opRing = ArrayDeque<String>(6)
+
+    // Timing log: bolna khatm (onEndOfSpeech) se final natije tak ka samay.
+    // Final natije ke saath service ko de diya jata hai; error par saaf ho
+    // jata hai taaki purana samay agle command mein na ghus jaye.
+    private var pendingTrace: TimingTrace? = null
+
+    private fun traceForFinalResult(): TimingTrace {
+        val trace = pendingTrace ?: TimingTrace().also { pendingTrace = it }
+        trace.mark(TimingTrace.Stage.FINAL_RESULT)
+        pendingTrace = null
+        return trace
+    }
 
     private fun traceOp(op: String) {
         synchronized(opRing) {
@@ -441,6 +454,12 @@ class HindiSpeechEngine(
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
 
                 override fun onEndOfSpeech() {
+                    // Timing: bolna khatm hua — yahin se deri naapna shuru.
+                    if (pendingTrace == null) {
+                        pendingTrace = TimingTrace().also {
+                            it.mark(TimingTrace.Stage.SPEECH_END)
+                        }
+                    }
                     // In segmented pipe mode, session stays open for the next command.
                     if (!segmentedSessionActive) {
                         isListening = false
@@ -450,6 +469,8 @@ class HindiSpeechEngine(
 
                 override fun onError(error: Int) {
                     traceOp("onError($error)")
+                    // Adhoora timing trace agle command mein na jaye.
+                    pendingTrace = null
                     if (SpeechErrorPolicy.shouldSuppressClientError(error, stoppingIntentionally)) {
                         closeAudioPipe()
                         segmentedSessionActive = false
@@ -520,9 +541,10 @@ class HindiSpeechEngine(
                         SpeechRecognizer.RESULTS_RECOGNITION
                     ) ?: arrayListOf()
                     if (matches.isEmpty()) {
+                        pendingTrace = null
                         onErrorText(UiLanguage.t(context, "errNoMatch"))
                     } else {
-                        onFinalResults(matches)
+                        onFinalResults(matches, traceForFinalResult())
                     }
                 }
 
@@ -535,7 +557,7 @@ class HindiSpeechEngine(
                         SpeechRecognizer.RESULTS_RECOGNITION
                     ) ?: arrayListOf()
                     if (matches.isNotEmpty()) {
-                        onFinalResults(matches)
+                        onFinalResults(matches, traceForFinalResult())
                     }
                 }
 

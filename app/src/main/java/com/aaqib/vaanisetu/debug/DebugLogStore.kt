@@ -18,7 +18,8 @@ data class DebugLogEntry(
     val detail: String,
     val isPasswordRedacted: Boolean = false,
     val musicActive: Boolean = false,
-    val recognizerInfo: String = ""
+    val recognizerInfo: String = "",
+    val timing: String = ""
 )
 
 /**
@@ -59,6 +60,7 @@ object DebugLogStore {
         isPasswordFocused: Boolean = false,
         musicActive: Boolean = false,
         recognizerInfo: String = "",
+        timing: String = "",
         timestampMs: Long = System.currentTimeMillis()
     ) {
         val safeRaw = if (isPasswordFocused) REDACTED_TEXT else rawTop
@@ -77,7 +79,8 @@ object DebugLogStore {
             detail = detail,
             isPasswordRedacted = isPasswordFocused,
             musicActive = musicActive,
-            recognizerInfo = recognizerInfo
+            recognizerInfo = recognizerInfo,
+            timing = timing
         )
         entries.add(entry)
         while (entries.size > MAX_ENTRIES) {
@@ -91,6 +94,19 @@ object DebugLogStore {
 
     @Synchronized
     fun size(): Int = entries.size
+
+    /**
+     * Aakhri entry ki timing badlo — screen badalne ka samay action ke
+     * BAAD pata chalta hai, isliye timing do hisso mein poori hoti hai:
+     * pehle record() ke saath, phir yahan se screen wala hissa jodkar.
+     */
+    @Synchronized
+    fun updateLastTiming(timing: String) {
+        if (entries.isEmpty()) return
+        val last = entries.last()
+        entries[entries.size - 1] = last.copy(timing = timing)
+        saveToFileLocked()
+    }
 
     @Synchronized
     fun clear() {
@@ -126,6 +142,9 @@ object DebugLogStore {
             if (e.detail.isNotBlank()) {
                 sb.append("  Result: ").append(e.detail).append("\n")
             }
+            if (e.timing.isNotBlank()) {
+                sb.append("  Timing: ").append(e.timing).append("\n")
+            }
             sb.append("\n")
         }
         return sb.toString().trimEnd()
@@ -147,6 +166,7 @@ object DebugLogStore {
                 .append(" | cmd=").append(e.parsedCommand)
                 .append(" | music=").append(e.musicActive)
                 .append(if (e.recognizerInfo.isNotBlank()) " | rec=" + e.recognizerInfo else "")
+                .append(if (e.timing.isNotBlank()) " | timing=" + e.timing else "")
                 .append(" | detail=").append(e.detail)
                 .append("\n")
         }
@@ -176,7 +196,8 @@ object DebugLogStore {
                         .append(escapeField(e.detail)).append('\t')
                         .append(if (e.isPasswordRedacted) "1" else "0").append('\t')
                         .append(if (e.musicActive) "1" else "0").append('\t')
-                        .append(escapeField(e.recognizerInfo))
+                        .append(escapeField(e.recognizerInfo)).append('\t')
+                        .append(escapeField(e.timing))
                         .append('\n')
                 }
                 file.writeText(sb.toString(), Charsets.UTF_8)
@@ -205,7 +226,8 @@ object DebugLogStore {
                         detail = cols[7],
                         isPasswordRedacted = cols[8] == "1",
                         musicActive = cols.getOrNull(9) == "1",
-                        recognizerInfo = cols.getOrNull(10) ?: ""
+                        recognizerInfo = cols.getOrNull(10) ?: "",
+                        timing = cols.getOrNull(11) ?: ""
                     )
                 )
             }
