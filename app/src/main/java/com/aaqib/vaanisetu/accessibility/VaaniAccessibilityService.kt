@@ -36,6 +36,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.ServiceCompat
 import com.aaqib.vaanisetu.R
 import com.aaqib.vaanisetu.debug.DebugLogStore
+import com.aaqib.vaanisetu.debug.TimingTrace
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.NBestPolicy
@@ -239,6 +240,12 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private var pendingConfirmation: PendingConfirmation? = null
     private var chainCancelled = false
+
+    // Timing log: action ke baad screen badalne ka intezaar. Pehla
+    // doosri app ka window-change 3 second ke andar aaye to wahi
+    // "screen badli" ka samay hai; na aaye to timing mein "-" rehta hai.
+    private var awaitingScreenTrace: TimingTrace? = null
+    private var awaitingScreenSinceMs: Long = 0L
     private var lastClickWasDirect = false
     private val pendingTimeoutRunnable = Runnable {
         if (pendingConfirmation != null) {
@@ -262,6 +269,25 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Timing log: screen badli kya? Ye check overlay wale early-return
+        // se PEHLE hai, warna number band hone par kabhi chalega hi nahi.
+        val pendingTrace = awaitingScreenTrace
+        if (pendingTrace != null) {
+            if (SystemClock.uptimeMillis() - awaitingScreenSinceMs > 3000L) {
+                awaitingScreenTrace = null
+            } else if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                event.packageName != null && event.packageName != packageName
+            ) {
+                pendingTrace.mark(TimingTrace.Stage.SCREEN_CHANGED)
+                // Sirf tabhi update karo jab aakhri entry wahi command ho
+                // jiski screen-timing abhi khaali hai.
+                val lastTiming = DebugLogStore.snapshot().lastOrNull()?.timing.orEmpty()
+                if (lastTiming.contains("action>screen=-")) {
+                    DebugLogStore.updateLastTiming(pendingTrace.summary())
+                }
+                awaitingScreenTrace = null
+            }
+        }
         // Disambiguation ("Which one?") badges active hon to unhe 40-badge se kabhi overwrite mat karo.
         if (disambiguationNodes.isNotEmpty()) return
         // Number overlay band ho to koi processing nahi — battery bachao.
@@ -749,7 +775,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun handleSpokenTextInternal(
         text: String,
         onStep: (String) -> Unit,
-        nBest: List<String> = listOf(text)
+        nBest: List<String> = listOf(text),
+        trace: TimingTrace? = null
     ) {
         val pwdFocused = isPasswordInputFocused()
         val audioMode = currentAudioModeLabel()
@@ -781,6 +808,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         val hasPending = pendingConfirmation != null &&
             SystemClock.uptimeMillis() <= (pendingConfirmation?.expiresAtMs ?: 0L)
         val parseRes = HindiCommandParser.parseChainWithNorm(text, hasPendingConfirmation = hasPending)
+        trace?.mark(TimingTrace.Stage.PARSED)
         val parsed = parseRes.commands
         val normLine = parseRes.normalizedText
         if (parsed.firstOrNull() is VoiceCommand.CancelAction) {
@@ -886,7 +914,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         // Poori chain khatm hone ke 400ms baad hi mic phir suno —
         // beech mein restart chain se takra jata hai.
-        executeChain(commands, onStep, rawTop = text, nBest = nBest, normLine = effectiveNormLine, audioMode = audioMode, pwdFocused = pwdFocused) {
+        executeChain(commands, onStep, rawTop = text, nBest = nBest, normLine = effectiveNormLine, audioMode = audioMode, pwdFocused = pwdFocused, trace = trace) {
             scheduleContinuousRestart()
         }
     }
@@ -915,7 +943,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 feedbackPillManager?.showListening(partial)
                 onServicePartialText?.invoke(partial)
             },
-            onFinalResults = { results ->
+            onFinalResults = { results, trace ->
                 val text = results.firstOrNull().orEmpty()
                 consecutiveRecoverErrors = 0
                 onServiceFinalText?.invoke(text)
@@ -926,7 +954,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     consecutiveNoMatchCount = 0
                     resetInactivityTimer()
                     feedbackPillManager?.showMessage("सुना: '$text'")
-                    handleSpokenTextInternal(text, onStepLog ?: {}, nBest = results)
+                    handleSpokenTextInternal(text, onStepLog ?: {}, nBest = results, trace = trace)
                 }
             },
             onErrorText = { errorMsg ->
@@ -1163,9 +1191,11 @@ class VaaniAccessibilityService : AccessibilityService() {
         normLine: String = "",
         audioMode: String = "System",
         pwdFocused: Boolean = false,
+        trace: TimingTrace? = null,
         onComplete: () -> Unit = {}
     ) {
         chainCancelled = false
+        trace?.mark(TimingTrace.Stage.ACTION_START)
         var index = 0
         fun runNext() {
             if (chainCancelled) {
@@ -1207,6 +1237,12 @@ class VaaniAccessibilityService : AccessibilityService() {
                     result.contains("✓") -> "SUCCESS"
                     else -> "FAILED"
                 }
+                // Timing sirf aakhri step ki entry mein — poori chain ka
+                // samay ek jagah, har step par dohraav nahi.
+                val isLastStep = index == commands.size
+                if (isLastStep) {
+                    trace?.mark(TimingTrace.Stage.ACTION_DONE)
+                }
                 DebugLogStore.record(
                     audioMode = audioMode,
                     rawTop = rawTop.ifEmpty { cmd.describeHindi() },
@@ -1215,8 +1251,15 @@ class VaaniAccessibilityService : AccessibilityService() {
                     parsedCommand = cmd.toString(),
                     status = stepStatus,
                     detail = result,
-                    isPasswordFocused = pwdFocused
+                    isPasswordFocused = pwdFocused,
+                    timing = if (isLastStep) trace?.summary().orEmpty() else ""
                 )
+                if (isLastStep && trace != null) {
+                    // Screen badalne ka samay baad mein accessibility event
+                    // se poora hoga (onAccessibilityEvent dekho).
+                    awaitingScreenTrace = trace
+                    awaitingScreenSinceMs = SystemClock.uptimeMillis()
+                }
                 postStep(onStep, "स्टेप $index: ${cmd.describeHindi()} — $result")
                 val delay = when (cmd) {
                     is VoiceCommand.OpenApp -> 800L
