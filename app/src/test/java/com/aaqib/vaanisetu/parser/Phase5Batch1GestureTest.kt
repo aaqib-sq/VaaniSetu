@@ -64,10 +64,17 @@ class Phase5Batch1GestureTest {
 
     @Test
     fun longSpeechGuardBoundaryAndClickVerbException() {
-        // 4 cleanTokens -> allowed to match button token ("सेव" -> "save")
+        // Fail-closed (CONTRACT §3, PR-2): bina click-verb ke button-naam
+        // sirf 2-3 shabd ke chhote vakya mein chalta hai.
+        // 3 cleanTokens -> allowed to match button token ("सेव" -> "save")
         assertEquals(
             VoiceCommand.ClickByText("save"),
-            HindiCommandParser.parseSingle("ये सब कुछ सेव")
+            HindiCommandParser.parseSingle("सब कुछ सेव")
+        )
+        // 4 cleanTokens -> baatcheet samajhkar blocked -> Unknown
+        // (pehle ye ClickByText("save") tha; 2026-12-09 log ke baad band)
+        assertTrue(
+            HindiCommandParser.parseSingle("ये सब कुछ सेव") is VoiceCommand.Unknown
         )
         // 5 cleanTokens -> blocked as conversational speech -> Unknown
         assertTrue(

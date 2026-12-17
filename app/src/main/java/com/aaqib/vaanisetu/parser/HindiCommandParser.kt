@@ -27,11 +27,11 @@ object HindiCommandParser {
     /** Root-word sets — roop alag ho to bhi root se pehchan. */
     private val openRoots = setOf(
         "खोल", "खोलो", "खोलें", "खोलिए", "खोल दो",
-        "चला", "चलाओ", "khol", "kholo", "open", "launch"
+        "चला", "चलाओ", "ओपन", "khol", "kholo", "open", "launch"
     )
     private val clickRoots = setOf(
         "दबा", "दबाओ", "दबाएं", "दबाइए", "दबा दो",
-        "क्लिक", "टैप", "daba", "dabao", "click", "tap", "press"
+        "क्लिक", "टैप", "प्रेस", "daba", "dabao", "click", "tap", "press"
     )
     private val typeRoots = setOf(
         "लिख", "लिखो", "लिखें", "लिखिए", "लिख दो",
@@ -39,7 +39,10 @@ object HindiCommandParser {
     )
 
     /** Click target se hatane wale filler shabd. */
-    private val clickFillers = setOf("करो", "karo", "पर", "par", "को", "ko")
+    private val clickFillers = setOf(
+        "करो", "karo", "पर", "par", "को", "ko",
+        "कर", "दो", "दीजिए", "कृपया", "प्लीज़", "प्लीज", "ज़रा", "जरा", "please"
+    )
 
     /** Number chhipane wale shabd — "नंबर/number" ke saath aane par HideNumbers. */
     private val hideWords = listOf(
@@ -221,14 +224,20 @@ object HindiCommandParser {
         return segments.filter { it.isNotEmpty() }
     }
 
-    /** Ek token root-set se milta hai ya nahi (exact ya phonetic ~72%+). */
+    /**
+     * Ek token root-set se milta hai ya nahi (exact ya phonetic ~80%+).
+     * Threshold 0.72 se 0.80 kiya (fail-closed, 2026-12-09 F54 log):
+     * "मैप"~"टाइप", "टाइम"~"टैप", "लिख"~"क्लिक" teeno 0.75 par galat
+     * action banate the. Asli galat-sune roop ("दबावो"~"दबाओ" 0.83)
+     * ab bhi milte hain; "ओपन"/"प्रेस" exact alias set mein hain.
+     */
     private fun matchesRoot(token: String, roots: Set<String>): Boolean {
         val t = token.lowercase()
         if (t in roots) return true
         if (HindiDictionary.hindiNumberWords.containsKey(t) || Regex("^\\d+$").matches(t)) {
             return false
         }
-        return roots.any { PhoneticNormalizer.similarity(t, it) >= 0.72 }
+        return roots.any { PhoneticNormalizer.similarity(t, it) >= 0.80 }
     }
 
     /**
@@ -782,6 +791,12 @@ object HindiCommandParser {
 
         // 7. Click — kahin bhi click root mile
         if (tokens.any { matchesRoot(it, clickRoots) }) {
+            // Fail-closed: "लॉन्ग प्रेस <naam>" long-press hai, aam click nahi.
+            // Verb-first long-press frame abhi nahi hai (frame-table PR mein
+            // aayega) — tab tak galat jagah dabane se Unknown behtar hai.
+            if (tokens.any { it.lowercase() in setOf("लॉन्ग", "लोंग", "long") }) {
+                return VoiceCommand.Unknown(text)
+            }
             extractOrdinal(text)?.let { ordinal ->
                 if (ordinal == -1) return VoiceCommand.ClickNumber(0, isLast = true)
                 if (ordinal in 1..35) return VoiceCommand.ClickNumber(ordinal)
@@ -802,35 +817,28 @@ object HindiCommandParser {
         }
 
         // 7c. Akele bola gaya button naam ("कॉल करो", "सर्च", "मैसेज भेजो")
+        // Fail-closed (CONTRACT §3): bina click-verb ke ClickByText sirf tab,
+        // jab poora vakya hi button ka naam ho, ya aakhri shabd button-verb ho
+        // aur vakya chhota (2-3 shabd) ho. Beech ka shabd uthakar click kabhi
+        // nahi — "नाथ बुक ओपन करो" mein "open" aur "फोन पे बंद" mein "pay"
+        // isi purane token-scan se dabta tha (2026-12-09 F54 log).
         val withoutFillers = tokens
             .filter { it.lowercase() !in clickFillers }
             .joinToString(" ")
         HindiDictionary.buttonCanonical(withoutFillers)?.let {
             return VoiceCommand.ClickByText(it)
         }
-        // Long-speech false-click guard (F54 log 20:28:24): bina explicit clickRoots ke
-        // 5+ cleanTokens wale lambe conversational vakya par token-scan ClickByText mat chalao.
         val cleanTokens = withoutFillers.split(" ").filter { it.isNotEmpty() }
-        if (cleanTokens.size >= 5) {
-            return VoiceCommand.Unknown(text)
-        }
-        // Ulte kram mein — action wala shabd (jaise "भेजो") pehle mile.
-        // Rule R9 guard: multi-word unknown phrase mein akela "बंद"/"band"/"close"
-        // button-click par mat girao ("सुन्ना/कुछ बंद करो" galti se Close na dabaye).
-        val closeFillerTokens = setOf(
-            "करो", "कर", "दो", "दीजिए", "प्लीज़", "प्लीज", "ज़रा", "जरा",
-            "कृपया", "please", "karo", "kar", "do"
-        )
-        for (token in tokens.asReversed()) {
-            val canonical = HindiDictionary.buttonCanonical(token) ?: continue
-            if (canonical == "close" && cleanTokens.size > 1) {
-                val hasUnrecognizedOther = cleanTokens.any { t ->
-                    val tl = t.lowercase()
-                    HindiDictionary.buttonCanonical(tl) != "close" && tl !in closeFillerTokens
+        if (cleanTokens.size in 2..3) {
+            val canonical = HindiDictionary.buttonCanonical(cleanTokens.last().lowercase())
+            if (canonical != null) {
+                // "open"/"close" app-frame ke verb hain, button nahi — pehle
+                // content ho to ye frame hai, click nahi (purane R9 guard ka
+                // vistaar; frame-table PR inhe sahi command banayega).
+                if (canonical !in setOf("open", "close")) {
+                    return VoiceCommand.ClickByText(canonical)
                 }
-                if (hasUnrecognizedOther) continue
             }
-            return VoiceCommand.ClickByText(canonical)
         }
 
         return VoiceCommand.Unknown(text)
