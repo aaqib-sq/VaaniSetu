@@ -422,6 +422,15 @@ object HindiCommandParser {
             return VoiceCommand.RepeatChain
         }
 
+        // 0d. "याद रखो <naam>" / "<naam> याद रखो" — saamne khule app ko
+        // is naam se yaad rakho (CONTRACT §4, निजी उपनाम).
+        Regex("^याद रखो\\s+(.+)$").find(lower)?.let {
+            return VoiceCommand.RememberAppAlias(it.groupValues[1].trim())
+        }
+        Regex("^(.+?)\\s+याद रखो$").find(lower)?.let {
+            return VoiceCommand.RememberAppAlias(it.groupValues[1].trim())
+        }
+
         // 1. Number overlay dikhao / chhipao (word-boundary safe)
         if (Regex("(?i)(show\\s+numbers?|numbers?\\s+show|(नंबर|number)\\s+(दिखा|dikha))").containsMatchIn(text)) {
             return VoiceCommand.ShowNumbers
@@ -866,6 +875,15 @@ object HindiCommandParser {
         // 7b. Akele bola gaya app naam (dictionary — exact + phonetic)
         HindiDictionary.resolveAppName(text, allowContains = false)?.let {
             return VoiceCommand.OpenApp(it)
+        }
+        // 7b2. App-naam setu (CONTRACT §4): dictionary mein na ho to bhi
+        // installed list se dhvani-roop milan — "क्लाउड", "फाइल", "म्यूजिक"
+        // akele bolne par khulein (17 Dec log). Chhota vakya hi, taaki
+        // baatcheet app na khol de.
+        if (tokens.size in 1..3 && text.length >= 3 &&
+            VaaniAccessibilityService.isInstalledApp(text)
+        ) {
+            return VoiceCommand.OpenApp(text)
         }
 
         // 7c. Akele bola gaya button naam ("कॉल करो", "सर्च", "मैसेज भेजो")

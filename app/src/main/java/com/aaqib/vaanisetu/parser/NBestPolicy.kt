@@ -31,6 +31,10 @@ object NBestPolicy {
         is VoiceCommand.SetVolume,
         is VoiceCommand.ToggleTorch,
         VoiceCommand.RepeatLast -> true
+        // App-naam setu: n-best ka doosra roop app khol sakta hai
+        // ("प्लेट" ke saath "प्लेआईटी"). Khulna non-destructive hai;
+        // app na mile to service kuch nahi dabati (fail-closed).
+        is VoiceCommand.OpenApp -> true
         is VoiceCommand.ClickByText -> cmd.text.trim().lowercase() !in unsafeClickTargets
         else -> false
     }

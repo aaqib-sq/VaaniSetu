@@ -36,7 +36,9 @@ class Phase5Batch2TargetedTest {
         // Safety scope: destructive/excluded commands are rejected from fallback
         assertFalse(NBestPolicy.isFallbackAllowed(listOf(VoiceCommand.DeleteLastWord)))
         assertFalse(NBestPolicy.isFallbackAllowed(listOf(VoiceCommand.ClearText)))
-        assertFalse(NBestPolicy.isFallbackAllowed(listOf(VoiceCommand.OpenApp("YouTube"))))
+        // PR-4 (CONTRACT §4): OpenApp n-best fallback mein allowed hai —
+        // app khulna non-destructive hai, na mile to kuch nahi dabta.
+        assertTrue(NBestPolicy.isFallbackAllowed(listOf(VoiceCommand.OpenApp("YouTube"))))
         assertFalse(NBestPolicy.isFallbackAllowed(listOf(VoiceCommand.ClickByText("send"))))
         assertTrue(NBestPolicy.isFallbackAllowed(listOf(VoiceCommand.ClickByText("like"))))
     }

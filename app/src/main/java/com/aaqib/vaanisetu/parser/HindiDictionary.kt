@@ -87,7 +87,7 @@ object HindiDictionary {
         "contacts" to listOf("कॉन्टैक्ट", "कॉन्टैक्ट्स", "संपर्क", "सम्पर्क", "नंबर लिस्ट", "address book"),
         "messages" to listOf("मैसेज", "मेसेज", "मैसेजेस", "संदेश", "sms", "एसएमएस", "text messages"),
         "clock" to listOf("घड़ी", "अलार्म", "टाइमर", "स्टॉपवॉच", "alarm", "क्लॉक", "timer", "stopwatch"),
-        "calendar" to listOf("कैलेंडर", "केलेंडर", "तारीख", "calender"),
+        "calendar" to listOf("कैलेंडर", "केलेंडर", "तारीख", "calender", "सीएलेंडर", "कैलेण्डर"),
         "calculator" to listOf("कैलकुलेटर", "केलकुलेटर", "कैल्सी", "हिसाब", "calc", "calci"),
         "notes" to listOf("नोट्स", "नोट", "सैमसंग नोट्स", "नोटपैड", "samsung notes", "notepad"),
         "reminder" to listOf("रिमाइंडर", "रिमाइंडर्स", "याद दिलाओ", "सैमसंग रिमाइंडर", "reminders"),
@@ -198,7 +198,7 @@ object HindiDictionary {
         "zee5" to listOf("ज़ी5", "जी5", "ज़ी फाइव", "zee 5", "zee five"),
         "mx player" to listOf("एमएक्स प्लेयर", "एम एक्स प्लेयर", "mxplayer"),
         "vlc" to listOf("वीएलसी", "वीएलसी प्लेयर", "vlc player"),
-        "chatgpt" to listOf("चैटजीपीटी", "चैट जीपीटी", "जीपीटी", "chat gpt", "gpt"),
+        "chatgpt" to listOf("चैटजीपीटी", "चैट जीपीटी", "जीपीटी", "chat gpt", "gpt", "चाट गपीटी", "गपीटी"),
         "gemini" to listOf("जेमिनी", "गूगल जेमिनी", "google gemini"),
         "canva" to listOf("कैनवा", "केनवा"),
         "capcut" to listOf("कैपकट", "केपकट", "cap cut"),
@@ -214,7 +214,22 @@ object HindiDictionary {
         "teams" to listOf("माइक्रोसॉफ्ट टीम्स", "टीम्स", "microsoft teams"),
         "dream11" to listOf("ड्रीम11", "ड्रीम इलेवन", "dream 11"),
         "ludo king" to listOf("लूडो किंग", "लूडो", "ludo"),
-        "bgmi" to listOf("बीजीएमआई", "पबजी", "pubg", "battlegrounds")
+        "bgmi" to listOf("बीजीएमआई", "पबजी", "pubg", "battlegrounds"),
+        // --- Aaqib ke roz ke apps (9 + 17 Dec F54 log ke galat-sune roop) ---
+        "claude" to listOf("क्लाउड", "क्लॉड", "क्लाउड ऐप"),
+        "files" to listOf("फाइल", "फाइल्स", "फाइल बाय गूगल", "files by google"),
+        "music" to listOf("म्यूजिक", "म्युजिक"),
+        "news" to listOf("न्यूज", "न्यूज़"),
+        "killer" to listOf("किलर"),
+        "github" to listOf("गीत हब", "गिटहब", "गिट हब"),
+        "gboard" to listOf("जी बोर्ड", "जीबोर्ड", "जी बोर्ड ऐप", "बोर्ड"),
+        "authenticator" to listOf("ऑथेंटिकएटर", "ऑथेंटिकेट"),
+        "notebooklm" to listOf("नोटबुक एलएम", "नोट बुक एलएम"),
+        "meta ai" to listOf("मेटा एआई", "मेटा ए आये", "मैटर"),
+        "vidmate" to listOf("विडमेट", "विड मेट"),
+        "naatbook" to listOf("नाथ बुक", "नात बुक", "नातबुक"),
+        "vaanisetu" to listOf("वनी सीटू", "वाणी सेतु", "वानी सेतु"),
+        "mt manager" to listOf("एमटी मैनेजर", "एम टी मैनेजर", "ईएमपीटी मैनेजर")
     )
 
     private fun containsWord(text: String, word: String): Boolean {
