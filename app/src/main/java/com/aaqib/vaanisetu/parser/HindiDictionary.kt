@@ -301,7 +301,7 @@ object HindiDictionary {
         "story" to listOf("स्टोरी", "स्टोरीज", "stories", "योर स्टोरी", "your story", "स्टेटस", "status"),
         "post" to listOf("पोस्ट", "पोस्ट करो", "नई पोस्ट", "new post", "क्रिएट", "create"),
         "repost" to listOf("रीपोस्ट", "रीट्वीट", "retweet", "फिर से पोस्ट"),
-        "pin" to listOf("पिन", "पिन करो", "बोर्ड", "board"),
+        "pin" to listOf("पिन", "पिन करो"),
         "explore" to listOf("एक्सप्लोर", "डिस्कवर", "discover", "ट्रेंडिंग", "trending"),
         "subscriptions" to listOf("सब्सक्रिप्शन", "सब्सक्रिप्शन्स", "चैनल्स"),
         "library" to listOf("लाइब्रेरी", "मेरा संग्रह", "यू", "you"),

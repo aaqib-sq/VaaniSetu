@@ -29,7 +29,8 @@ class M25ToM31RegressionTest {
     fun m27_buttonSynonyms_countsAndZeroDuplicates() {
         assertEquals(111, HindiDictionary.buttonSynonyms.size)
         val all = HindiDictionary.buttonSynonyms.values.flatten()
-        assertEquals(481, all.size)
+        // PR-3: बोर्ड/board pin-alias se hate (17 Dec log: "जी बोर्ड" par pin daba tha)
+        assertEquals(479, all.size)
         assertEquals(VoiceCommand.ClickByText("like"), HindiCommandParser.parseSingle("लाइक करो"))
         assertEquals(VoiceCommand.ClickByText("share"), HindiCommandParser.parseSingle("शेयर करो"))
         assertEquals(VoiceCommand.ClickByText("add to cart"), HindiCommandParser.parseSingle("कार्ट में डालो"))

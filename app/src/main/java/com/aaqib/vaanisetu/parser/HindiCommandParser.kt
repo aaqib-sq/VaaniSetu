@@ -122,7 +122,15 @@ object HindiCommandParser {
             Regex("(?i)(?<![\\p{L}\\p{M}0-9])खो\\s+लो(?![\\p{L}\\p{M}0-9])"), "खोलो"
         )
         val segments = splitChain(rawForSplit)
-        val commands = segments.map { parseSingle(it, hasPendingConfirmation) }
+        // Frame-table: "डबल बैक" ek segment, do action.
+        val commands = segments.flatMap { segment ->
+            val segNorm = TextNormalizer.normalizeForMatch(segment).lowercase()
+            if (segNorm in setOf("डबल बैक", "double back", "दो बार बैक")) {
+                listOf(VoiceCommand.NavigateBack, VoiceCommand.NavigateBack)
+            } else {
+                listOf(parseSingle(segment, hasPendingConfirmation))
+            }
+        }
         return ChainParseResult(normFull, commands)
     }
 
@@ -397,7 +405,7 @@ object HindiCommandParser {
                 "phir se", "phir se karo", "dobara", "ek baar phir", "vahi phir se",
                 "फिर से दबाओ", "दोबारा दबाओ", "फिर से दबा", "दोबारा दबा",
                 "phir se dabao", "dobara dabao",
-                "दोहराओ", "दोहरा", "dohrao"
+                "दोहराओ", "दोहरा", "dohrao", "अगेन"
             )
         ) {
             return VoiceCommand.RepeatLast
@@ -429,7 +437,7 @@ object HindiCommandParser {
         if (lower in setOf(
                 "वापस", "वापस जाओ", "back", "go back", "पीछे जाओ", "wapas jao",
                 "peeche jao", "बैक जाओ", "बैक करो", "बैक", "back jao",
-                "back karo", "पीछे", "पीछे करो"
+                "back karo", "पीछे", "पीछे करो", "डबल बैक", "double back", "दो बार बैक"
             )
         ) {
             return VoiceCommand.NavigateBack
@@ -470,11 +478,17 @@ object HindiCommandParser {
         }
         if (lower in setOf(
                 "रीसेंट ऐप्स", "रीसेंट ऐप", "रिसेंट ऐप्स", "रिसेंट ऐप",
+                "रिसेंट एप्स", "रीसेंट एप्स", "रिसेंट एप", "रीसेंट एप",
                 "रीसेंट", "रिसेंट", "पिछला ऐप", "पिछले ऐप्स",
                 "रीसेंट दिखाओ", "recent app", "recent apps", "show recents"
             )
         ) {
             return VoiceCommand.OpenRecents
+        }
+        // Close-all (recents screen ka button) — 17 Dec log mein pehle
+        // Unknown tha, doosri baar nBest fallback se daba. Ab seedha frame.
+        if (lower in setOf("क्लोज ऑल", "ऑल क्लोज", "close all", "all close")) {
+            return VoiceCommand.ClickByText("close all")
         }
         if (lower in setOf(
                 "स्क्रीनशॉट लो", "स्क्रीनशॉट खींचो", "स्क्रीनशॉट", "स्क्रीन कैप्चर",
@@ -485,6 +499,7 @@ object HindiCommandParser {
         }
         if (lower in setOf(
                 "स्क्रीन लॉक करो", "फोन लॉक करो", "लॉक स्क्रीन", "स्क्रीन बंद करो",
+                "लॉक फोन", "फोन लॉक", "स्क्रीन लॉक", "लॉक करो",
                 "lock screen", "lock phone", "screen lock karo"
             )
         ) {
@@ -573,7 +588,8 @@ object HindiCommandParser {
         val closeSuffixes = listOf(
             "बंद करो", "बंद कर दो", "को बंद करो", "को बंद कर दो",
             "band karo", "band kar do", "ko band karo", "ko band kar do",
-            "close karo", "close kar do", "close"
+            "close karo", "close kar do", "को बंद", "ko band",
+            "close", "बंद", "band"
         )
         val matchedSuffix = closeSuffixes.firstOrNull { lower.endsWith(it) }
         if (matchedSuffix != null) {
@@ -597,6 +613,29 @@ object HindiCommandParser {
                 val inDict = HindiDictionary.resolveAppName(before, allowContains = true) != null
                 val inInstalled = VaaniAccessibilityService.isInstalledApp(before)
                 if (inDict || inInstalled) {
+                    return VoiceCommand.CloseCurrentApp
+                }
+            }
+        }
+
+        // 2b3. Close frame verb-first — "क्लोज इंस्टाग्राम" / "बंद इंस्टाग्राम"
+        // / "क्लोज मैप" (9 Dec log: pehle Unknown). Target dictionary ya
+        // installed app ho tabhi CloseCurrentApp; warna fail-closed Unknown.
+        // Media noun ("बंद गाना") yahan bhi exclude hai.
+        run {
+            val closeTokens = lower.split(" ").filter { it.isNotEmpty() }
+            if (closeTokens.size >= 2 &&
+                closeTokens.first() in setOf("क्लोज", "बंद", "close", "band")
+            ) {
+                val rest = closeTokens.drop(1)
+                    .dropWhile { it in setOf("करो", "karo") }
+                    .joinToString(" ")
+                    .removeSuffix(" ऐप").removeSuffix(" एप").removeSuffix(" app")
+                    .trim()
+                if (rest.isNotEmpty() && !isMediaNoun(rest) &&
+                    (HindiDictionary.resolveAppName(rest, allowContains = true) != null ||
+                        VaaniAccessibilityService.isInstalledApp(rest))
+                ) {
                     return VoiceCommand.CloseCurrentApp
                 }
             }
@@ -770,12 +809,18 @@ object HindiCommandParser {
         val tokens = text.split(" ").filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return VoiceCommand.Unknown(text)
 
-        // 5. Open — root pehle ya aakhir mein
-        if (matchesRoot(tokens.first(), openRoots) && tokens.size > 1) {
-            return VoiceCommand.OpenApp(tokens.drop(1).joinToString(" "))
+        // 5. Open frame (CONTRACT §2) — verb pehle ya aakhir mein,
+        // "करो" wala roop bhi: "नाथ बुक ओपन करो" -> OpenApp("नाथ बुक").
+        // Frame ke liye standalone "करो/कर दो" hata do; app-naam mein
+        // ye shabd nahi hote. Type payload (step 6) asli tokens use karta hai.
+        val frameTokens = tokens.filter {
+            it.lowercase() !in setOf("करो", "karo", "कर", "दो", "दीजिए")
         }
-        if (tokens.size > 1 && matchesRoot(tokens.last(), openRoots)) {
-            return VoiceCommand.OpenApp(tokens.dropLast(1).joinToString(" "))
+        if (frameTokens.size > 1 && matchesRoot(frameTokens.first(), openRoots)) {
+            return VoiceCommand.OpenApp(frameTokens.drop(1).joinToString(" "))
+        }
+        if (frameTokens.size > 1 && matchesRoot(frameTokens.last(), openRoots)) {
+            return VoiceCommand.OpenApp(frameTokens.dropLast(1).joinToString(" "))
         }
 
         // 6. Type — root match norm tokens par, payload rawTokens se (nukta/digits surakshit)
@@ -809,6 +854,13 @@ object HindiCommandParser {
                 .joinToString(" ")
                 .trim()
             if (target.isNotEmpty()) return VoiceCommand.ClickByText(target)
+        }
+
+        // 7a. Back frame — chhote vakya ke aakhir mein "बैक/back" ho to
+        // NavigateBack ("मेंबर्स बैक", 17 Dec log; pehle ClickByText("back")
+        // bankar 4.7s Smart Wait mein fail hota tha).
+        if (tokens.size in 2..3 && tokens.last().lowercase() in setOf("बैक", "back")) {
+            return VoiceCommand.NavigateBack
         }
 
         // 7b. Akele bola gaya app naam (dictionary — exact + phonetic)
@@ -899,9 +951,15 @@ object HindiCommandParser {
 
     private fun parseTargetedLongPress(rawTrimmed: String, lower: String): VoiceCommand? {
         val hiRx = Regex("^(.+?)\\s+(?:को|पर)\\s+(?:दबाए\\s+रखो|लॉन्ग\\s+प्रेस(?:\\s+करो)?)$")
+        // Frame-table (9 Dec log): Devanagari verb-first "लॉन्ग प्रेस पिंटरेस्ट"
+        // aur bina को/पर suffix "पिंटरेस्ट लॉन्ग प्रेस" bhi long-press hain.
+        val hiVerbFirstRx = Regex("^(?:लॉन्ग|लोंग)\\s+प्रेस\\s+(?:करो\\s+)?(.+?)$")
+        val hiSuffixRx = Regex("^(.+?)\\s+(?:लॉन्ग|लोंग)\\s+प्रेस(?:\\s+करो)?$")
         val enRx = Regex("^long\\s+press\\s+(?:on\\s+)?(.+?)$", RegexOption.IGNORE_CASE)
         val enSuffixRx = Regex("^(.+?)\\s+(?:(?:को|पर)\\s+)?long\\s+press(?:\\s+(?:करो|कर\\s+दो|karo))?$", RegexOption.IGNORE_CASE)
         val rawTarget = hiRx.find(lower)?.groupValues?.get(1)?.trim()
+            ?: hiVerbFirstRx.find(lower)?.groupValues?.get(1)?.trim()
+            ?: hiSuffixRx.find(lower)?.groupValues?.get(1)?.trim()
             ?: enRx.find(lower)?.groupValues?.get(1)?.trim()
             ?: enSuffixRx.find(lower)?.groupValues?.get(1)?.trim()
             ?: return null
