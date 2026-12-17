@@ -12,24 +12,27 @@ import org.junit.Test
 class Phase5FailClosedTest {
 
     // "<app> ओपन करो" — pehle beech ka "ओपन" uthkar ClickByText("open") dabta tha.
-    // Frame-table PR tak ye Unknown rahega, galat click kabhi nahi.
+    // PR-2 mein Unknown hua; frame-table PR (PR-3) se ab sahi OpenApp hai,
+    // galat click kabhi nahi.
     @Test
     fun openKaro_doesNotClickOpenButton() {
-        assertTrue(HindiCommandParser.parseSingle("नाथ बुक ओपन करो") is VoiceCommand.Unknown)
-        assertTrue(HindiCommandParser.parseSingle("न्यूज ओपन करो") is VoiceCommand.Unknown)
-        assertTrue(HindiCommandParser.parseSingle("मैटर ओपन करो") is VoiceCommand.Unknown)
+        assertEquals(VoiceCommand.OpenApp("नाथ बुक"), HindiCommandParser.parseSingle("नाथ बुक ओपन करो"))
+        assertEquals(VoiceCommand.OpenApp("न्यूज"), HindiCommandParser.parseSingle("न्यूज ओपन करो"))
+        assertEquals(VoiceCommand.OpenApp("मैटर"), HindiCommandParser.parseSingle("मैटर ओपन करो"))
     }
 
     // "क्लोज मैप" — "मैप" phonetic se "टाइप" jaisa lagkar TypeText ban jata tha.
+    // PR-3 frame se ab sahi CloseCurrentApp hai, type kabhi nahi.
     @Test
     fun closeMap_doesNotType() {
-        assertTrue(HindiCommandParser.parseSingle("क्लोज मैप") is VoiceCommand.Unknown)
+        assertEquals(VoiceCommand.CloseCurrentApp, HindiCommandParser.parseSingle("क्लोज मैप"))
     }
 
     // "फोन पे बंद" — beech ka "पे" uthkar ClickByText("pay") dabta tha.
+    // PR-3 frame se ab sahi CloseCurrentApp hai, pay kabhi nahi.
     @Test
     fun phonePeBand_doesNotClickPay() {
-        assertTrue(HindiCommandParser.parseSingle("फोन पे बंद") is VoiceCommand.Unknown)
+        assertEquals(VoiceCommand.CloseCurrentApp, HindiCommandParser.parseSingle("फोन पे बंद"))
     }
 
     // Baatcheet — "टाइम" phonetic se "टैप" jaisa lagkar click ban jata tha.
@@ -48,11 +51,14 @@ class Phase5FailClosedTest {
         assertTrue(cmds.all { it is VoiceCommand.Unknown })
     }
 
-    // "लॉन्ग प्रेस <naam>" — long-press frame abhi nahi hai, lekin ye
-    // aam click par girkar galat jagah nahi dabayega.
+    // "लॉन्ग प्रेस <naam>" — PR-2 mein aam click par girne se roka tha;
+    // frame-table PR (PR-3) se ab sahi LongPressText hai.
     @Test
     fun longPressName_doesNotDegradeToClick() {
-        assertTrue(HindiCommandParser.parseSingle("लॉन्ग प्रेस पिंटरेस्ट") is VoiceCommand.Unknown)
+        assertEquals(
+            VoiceCommand.LongPressText("पिंटरेस्ट"),
+            HindiCommandParser.parseSingle("लॉन्ग प्रेस पिंटरेस्ट")
+        )
         assertTrue(HindiCommandParser.parseSingle("लॉन्ग प्रेस") is VoiceCommand.Unknown)
     }
 
