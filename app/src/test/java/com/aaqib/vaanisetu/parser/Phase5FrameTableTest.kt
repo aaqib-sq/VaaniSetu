@@ -107,8 +107,11 @@ class Phase5FrameTableTest {
     @Test
     fun backFrame_trailingBackAndDoubleBack() {
         assertEquals(VoiceCommand.NavigateBack, HindiCommandParser.parseSingle("मेंबर्स बैक"))
+        // Double-back asli command hai — ~150ms antar par do BACK
+        assertEquals(VoiceCommand.DoubleBack, HindiCommandParser.parseSingle("डबल बैक"))
+        assertEquals(VoiceCommand.DoubleBack, HindiCommandParser.parseSingle("दो बार बैक"))
         assertEquals(
-            listOf(VoiceCommand.NavigateBack, VoiceCommand.NavigateBack),
+            listOf(VoiceCommand.DoubleBack),
             HindiCommandParser.parseChain("डबल बैक")
         )
         assertEquals(VoiceCommand.NavigateBack, HindiCommandParser.parseSingle("बैक"))

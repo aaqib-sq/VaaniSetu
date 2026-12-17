@@ -122,15 +122,7 @@ object HindiCommandParser {
             Regex("(?i)(?<![\\p{L}\\p{M}0-9])खो\\s+लो(?![\\p{L}\\p{M}0-9])"), "खोलो"
         )
         val segments = splitChain(rawForSplit)
-        // Frame-table: "डबल बैक" ek segment, do action.
-        val commands = segments.flatMap { segment ->
-            val segNorm = TextNormalizer.normalizeForMatch(segment).lowercase()
-            if (segNorm in setOf("डबल बैक", "double back", "दो बार बैक")) {
-                listOf(VoiceCommand.NavigateBack, VoiceCommand.NavigateBack)
-            } else {
-                listOf(parseSingle(segment, hasPendingConfirmation))
-            }
-        }
+        val commands = segments.map { parseSingle(it, hasPendingConfirmation) }
         return ChainParseResult(normFull, commands)
     }
 
@@ -446,10 +438,20 @@ object HindiCommandParser {
         if (lower in setOf(
                 "वापस", "वापस जाओ", "back", "go back", "पीछे जाओ", "wapas jao",
                 "peeche jao", "बैक जाओ", "बैक करो", "बैक", "back jao",
-                "back karo", "पीछे", "पीछे करो", "डबल बैक", "double back", "दो बार बैक"
+                "back karo", "पीछे", "पीछे करो"
             )
         ) {
             return VoiceCommand.NavigateBack
+        }
+        // Double-back asli command hai (chain ke do step nahi) — do BACK
+        // ~150ms ke antar par dabte hain, taaki "फिर से बैक दबाओ" wale
+        // apps se awaaz se bahar nikla ja sake.
+        if (lower in setOf(
+                "डबल बैक", "double back", "दो बार बैक", "दो बार वापस",
+                "डबल वापस", "back back", "बैक बैक"
+            )
+        ) {
+            return VoiceCommand.DoubleBack
         }
         if (lower in setOf("होम", "home", "होम स्क्रीन", "home screen", "होम पर जाओ", "go home")) {
             return VoiceCommand.GoHome

@@ -1533,6 +1533,16 @@ class VaaniAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_BACK)
             "वापस गए ✓"
         }
+        VoiceCommand.DoubleBack -> {
+            // Do BACK ~150ms ke antar par — jin apps mein bahar nikalne ke
+            // liye jaldi do baar back dabana padta hai, wahan awaaz se do
+            // baar bolne mein samay nikal jata tha.
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            mainHandler.postDelayed({
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }, 150L)
+            "दो बार वापस गए ✓"
+        }
         VoiceCommand.GoHome -> {
             performGlobalAction(GLOBAL_ACTION_HOME)
             "होम पर गए ✓"
