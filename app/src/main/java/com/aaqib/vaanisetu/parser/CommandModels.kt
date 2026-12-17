@@ -96,6 +96,9 @@ sealed class VoiceCommand {
     /** Tab-bar node par click — "मैसेज टैब खोलो" (tab ko tarjeeh). */
     data class ClickTab(val text: String) : VoiceCommand()
 
+    /** "याद रखो <naam>" — saamne khule app ko is naam se yaad rakho (CONTRACT §4). */
+    data class RememberAppAlias(val name: String) : VoiceCommand()
+
     data class Unknown(val raw: String, val reason: String = "") : VoiceCommand()
 
     /** Log aur UI mein dikhane ke liye Hindi mein bayaan. */
@@ -148,6 +151,7 @@ sealed class VoiceCommand {
         RepeatChain -> "पूरी चेन फिर से दोहराओ"
         is SetVolume -> "आवाज़ $percent% करो"
         is ClickTab -> "\"$text\" टैब खोलो"
+        is RememberAppAlias -> "ऐप को '$name' नाम से याद रखो"
         is Unknown -> "समझ नहीं आया: $raw"
     }
 }

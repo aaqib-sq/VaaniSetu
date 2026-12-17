@@ -38,6 +38,8 @@ import com.aaqib.vaanisetu.R
 import com.aaqib.vaanisetu.debug.DebugLogStore
 import com.aaqib.vaanisetu.debug.TimingTrace
 import com.aaqib.vaanisetu.macro.MacroStore
+import com.aaqib.vaanisetu.parser.AppAliasStore
+import com.aaqib.vaanisetu.parser.AppNameMatcher
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.NBestPolicy
 import com.aaqib.vaanisetu.parser.HindiDictionary
@@ -1462,7 +1464,9 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     private fun executeOneSync(cmd: VoiceCommand): String = when (cmd) {
-        is VoiceCommand.OpenApp -> if (openApp(cmd.appName)) "खुल गया ✓" else "ऐप नहीं मिला: ${cmd.appName}"
+        is VoiceCommand.OpenApp -> if (openApp(cmd.appName)) "खुल गया ✓"
+            else "ऐप नहीं मिला: ${cmd.appName} — ऐप खोलकर 'याद रखो ${cmd.appName}' बोलें"
+        is VoiceCommand.RememberAppAlias -> rememberAppAlias(cmd.name)
         is VoiceCommand.ClickNumber -> clickNumber(cmd)
         is VoiceCommand.ClickByText -> clickResultFor(cmd.text, findClickableTextNode(cmd.text))
         is VoiceCommand.ClickTab -> {
@@ -1605,6 +1609,10 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun findInstalledAppPackage(rawName: String): String? {
         val spoken = rawName.trim().lowercase()
         if (spoken.isEmpty()) return null
+        // निजी उपनाम sabse pehle (CONTRACT §4) — "याद रखो" se seekha naam.
+        AppAliasStore.get(this, spoken)?.let { pkg ->
+            if (packageManager.getLaunchIntentForPackage(pkg) != null) return pkg
+        }
         val query = HindiDictionary.resolveAppName(spoken) ?: spoken
         val compactQuery = query.replace(" ", "")
         if (compactQuery.length < 2) return null
@@ -1641,18 +1649,27 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         if (bestPackage == null) {
-            // Phonetic fallback — cross-script: "पिंटरेस्ट" ↔ "Pinterest", "कैलकुलेटर" ↔ "Calculator"
-            var bestSim = 0.72
-            for (info in apps) {
-                val label = info.loadLabel(packageManager).toString()
-                val sim = PhoneticNormalizer.similarity(query, label)
-                if (sim >= bestSim) {
-                    bestSim = sim
-                    bestPackage = info.activityInfo.packageName
-                }
+            // App-naam setu (CONTRACT §4): dhvani-roop (skeleton) + similarity,
+            // sirf installed labels mein. "फाइल"~Files, "गीत हब"~GitHub jaise
+            // case sirf similarity se nahi milte the (17 Dec log).
+            val labels = apps.map { it.loadLabel(packageManager).toString() }
+            val matched = AppNameMatcher.bestMatch(spoken, labels)
+                ?: AppNameMatcher.bestMatch(query, labels)
+            if (matched != null) {
+                bestPackage = apps[labels.indexOf(matched)].activityInfo.packageName
             }
         }
         return bestPackage
+    }
+
+    /** "याद रखो <naam>" — saamne khule app ko is naam se jodo. */
+    private fun rememberAppAlias(spokenName: String): String {
+        val pkg = rootInActiveWindow?.packageName?.toString()
+        if (pkg.isNullOrEmpty() || pkg == packageName) {
+            return "पहले वह ऐप खोलें, फिर 'याद रखो $spokenName' बोलें"
+        }
+        AppAliasStore.put(this, spokenName, pkg)
+        return "याद रख लिया ✓ — अब '$spokenName' बोलने से यही ऐप खुलेगा"
     }
 
     private fun openApp(rawName: String): Boolean {
