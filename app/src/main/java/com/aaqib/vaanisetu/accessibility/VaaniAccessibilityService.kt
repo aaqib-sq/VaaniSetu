@@ -39,6 +39,7 @@ import com.aaqib.vaanisetu.debug.DebugLogStore
 import com.aaqib.vaanisetu.debug.TimingTrace
 import com.aaqib.vaanisetu.macro.MacroStore
 import com.aaqib.vaanisetu.parser.AppAliasStore
+import com.aaqib.vaanisetu.parser.ChatterPolicy
 import com.aaqib.vaanisetu.parser.AppNameMatcher
 import com.aaqib.vaanisetu.parser.HindiCommandParser
 import com.aaqib.vaanisetu.parser.NBestPolicy
@@ -897,6 +898,23 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         } else {
             parsed
+        }
+        // Chatter-रोक (CONTRACT §6): लंबी बातचीत चुपचाप अनदेखा —
+        // न action, न "समझ नहीं आया" pill. Log mein nishan rehta hai.
+        if (macro == null && ChatterPolicy.isChatter(text, commands)) {
+            DebugLogStore.record(
+                audioMode = audioMode,
+                rawTop = text,
+                nBest = nBest,
+                normalized = normLine.ifEmpty { trimmed },
+                parsedCommand = "Chatter",
+                status = "IGNORED",
+                detail = "बातचीत — अनदेखा",
+                isPasswordFocused = pwdFocused,
+                musicActive = isAudioMusicActive()
+            )
+            scheduleContinuousRestart()
+            return
         }
         if (commands.isEmpty()) {
             DebugLogStore.record(
