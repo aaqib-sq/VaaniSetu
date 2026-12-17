@@ -30,6 +30,9 @@ sealed class VoiceCommand {
 
     object NavigateBack : VoiceCommand()
 
+    /** "डबल बैक" — ~150ms ke antar par do baar BACK (bahar nikalne wale apps ke liye). */
+    object DoubleBack : VoiceCommand()
+
     object GoHome : VoiceCommand()
 
     /** StopListening — "सुनना बंद करो" / "माइक बंद करो" / "stop listening". */
@@ -127,6 +130,7 @@ sealed class VoiceCommand {
         ShowNumbers -> "नंबर दिखाओ"
         HideNumbers -> "नंबर छिपाओ"
         NavigateBack -> "वापस जाओ"
+        DoubleBack -> "दो बार वापस जाओ"
         GoHome -> "होम पर जाओ"
         StopListening -> "सुनना बंद करो"
         CancelAction -> "रद्द करो"
