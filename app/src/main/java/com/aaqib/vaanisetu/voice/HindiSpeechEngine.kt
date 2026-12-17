@@ -84,6 +84,21 @@ class HindiSpeechEngine(
     // jata hai taaki purana samay agle command mein na ghus jaye.
     private var pendingTrace: TimingTrace? = null
 
+    // Duplicate rok (CONTRACT §5): onSegmentResults aur onResults se
+    // wahi natija do baar aaye to doosra roko — ek command, ek action.
+    private val duplicateGuard = DuplicateGuard()
+
+    /** Final natija guard se guzarkar hi service ko jaye. */
+    private fun deliverFinal(matches: List<String>) {
+        val first = matches.firstOrNull().orEmpty()
+        if (!duplicateGuard.shouldDeliver(first)) {
+            traceOp("duplicate-dropped")
+            pendingTrace = null
+            return
+        }
+        onFinalResults(matches, traceForFinalResult())
+    }
+
     private fun traceForFinalResult(): TimingTrace {
         val trace = pendingTrace ?: TimingTrace().also { pendingTrace = it }
         trace.mark(TimingTrace.Stage.FINAL_RESULT)
@@ -544,7 +559,7 @@ class HindiSpeechEngine(
                         pendingTrace = null
                         onErrorText(UiLanguage.t(context, "errNoMatch"))
                     } else {
-                        onFinalResults(matches, traceForFinalResult())
+                        deliverFinal(matches)
                     }
                 }
 
@@ -557,7 +572,7 @@ class HindiSpeechEngine(
                         SpeechRecognizer.RESULTS_RECOGNITION
                     ) ?: arrayListOf()
                     if (matches.isNotEmpty()) {
-                        onFinalResults(matches, traceForFinalResult())
+                        deliverFinal(matches)
                     }
                 }
 
@@ -571,6 +586,8 @@ class HindiSpeechEngine(
                     }
                 }
 
+                // Partial par kabhi action nahi (CONTRACT §5) — sirf
+                // dikhawa aur taiyari (service app-list cache garam karti hai).
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(
                         SpeechRecognizer.RESULTS_RECOGNITION

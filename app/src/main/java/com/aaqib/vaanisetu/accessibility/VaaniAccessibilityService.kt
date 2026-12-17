@@ -942,6 +942,10 @@ class VaaniAccessibilityService : AccessibilityService() {
             onStatusText = { },
             onPartialText = { partial ->
                 resetInactivityTimer()
+                // Taiyari (CONTRACT §5): bolte waqt hi app-list cache
+                // garam kar lo, taaki final par PackageManager query
+                // action ko dheema na kare. Partial par action kabhi nahi.
+                refreshLauncherCacheIfStale()
                 feedbackPillManager?.showListening(partial)
                 onServicePartialText?.invoke(partial)
             },
@@ -1616,17 +1620,15 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     // ---- OpenApp + Installed App Lookup (dictionary + exact + phonetic fallback) ----
 
-    private fun findInstalledAppPackage(rawName: String): String? {
-        val spoken = rawName.trim().lowercase()
-        if (spoken.isEmpty()) return null
-        // निजी उपनाम sabse pehle (CONTRACT §4) — "याद रखो" se seekha naam.
-        AppAliasStore.get(this, spoken)?.let { pkg ->
-            if (packageManager.getLaunchIntentForPackage(pkg) != null) return pkg
-        }
-        val query = HindiDictionary.resolveAppName(spoken) ?: spoken
-        val compactQuery = query.replace(" ", "")
-        if (compactQuery.length < 2) return null
+    // Installed launcher apps ka cache (label to package) — PackageManager
+    // query har command par mehngi padti thi (timing log: parse>action
+    // 680ms tak). Partial results par garam hota hai, 60s tak taaza.
+    private var launcherCache: List<Pair<String, String>> = emptyList()
+    private var launcherCacheAtMs: Long = 0L
 
+    private fun refreshLauncherCacheIfStale() {
+        val now = SystemClock.uptimeMillis()
+        if (launcherCache.isNotEmpty() && now - launcherCacheAtMs < 60_000L) return
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1640,12 +1642,33 @@ class VaaniAccessibilityService : AccessibilityService() {
         } catch (e: Exception) {
             emptyList()
         }
+        if (apps.isNotEmpty()) {
+            launcherCache = apps.map {
+                it.loadLabel(packageManager).toString() to it.activityInfo.packageName
+            }
+            launcherCacheAtMs = now
+        }
+    }
+
+    private fun findInstalledAppPackage(rawName: String): String? {
+        val spoken = rawName.trim().lowercase()
+        if (spoken.isEmpty()) return null
+        // निजी उपनाम sabse pehle (CONTRACT §4) — "याद रखो" se seekha naam.
+        AppAliasStore.get(this, spoken)?.let { pkg ->
+            if (packageManager.getLaunchIntentForPackage(pkg) != null) return pkg
+        }
+        val query = HindiDictionary.resolveAppName(spoken) ?: spoken
+        val compactQuery = query.replace(" ", "")
+        if (compactQuery.length < 2) return null
+
+        refreshLauncherCacheIfStale()
+        val apps = launcherCache
 
         var bestPackage: String? = null
         var bestScore = -1
-        for (info in apps) {
-            val label = info.loadLabel(packageManager).toString().lowercase()
-            val pkg = info.activityInfo.packageName.lowercase()
+        for ((rawLabel, packageName) in apps) {
+            val label = rawLabel.lowercase()
+            val pkg = packageName.lowercase()
             val score = when {
                 label == query -> 100
                 label.contains(query) && query.length >= 3 -> 80
@@ -1655,18 +1678,18 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
             if (score > bestScore) {
                 bestScore = score
-                bestPackage = info.activityInfo.packageName
+                bestPackage = packageName
             }
         }
         if (bestPackage == null) {
             // App-naam setu (CONTRACT §4): dhvani-roop (skeleton) + similarity,
             // sirf installed labels mein. "फाइल"~Files, "गीत हब"~GitHub jaise
             // case sirf similarity se nahi milte the (17 Dec log).
-            val labels = apps.map { it.loadLabel(packageManager).toString() }
+            val labels = apps.map { it.first }
             val matched = AppNameMatcher.bestMatch(spoken, labels)
                 ?: AppNameMatcher.bestMatch(query, labels)
             if (matched != null) {
-                bestPackage = apps[labels.indexOf(matched)].activityInfo.packageName
+                bestPackage = apps[labels.indexOf(matched)].second
             }
         }
         return bestPackage
