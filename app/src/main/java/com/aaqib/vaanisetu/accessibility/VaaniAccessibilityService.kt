@@ -49,6 +49,7 @@ import com.aaqib.vaanisetu.parser.ScrollDirection
 import com.aaqib.vaanisetu.parser.VoiceCommand
 import com.aaqib.vaanisetu.voice.CallStateHelper
 import com.aaqib.vaanisetu.voice.HindiSpeechEngine
+import com.aaqib.vaanisetu.voice.ThrottlePolicy
 import com.aaqib.vaanisetu.voice.SpeechModePolicy
 
 /**
@@ -155,6 +156,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     /** Lagatar kitni baar BUSY/CLIENT error aaya — 2 par auto-stop. */
     private var consecutiveRecoverErrors = 0
+    private val throttlePolicy = ThrottlePolicy()
 
     /** Aakhri error recoverable tha (BUSY/CLIENT) — engine khud retry karega. */
     private var lastErrorWasRecoverable = false
@@ -970,6 +972,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             onFinalResults = { results, trace ->
                 val text = results.firstOrNull().orEmpty()
                 consecutiveRecoverErrors = 0
+                throttlePolicy.onSuccess()
                 onServiceFinalText?.invoke(text)
                 if (text.isBlank()) {
                     // Khaali result — koi chain nahi, mic seedha phir suno.
@@ -1020,6 +1023,18 @@ class VaaniAccessibilityService : AccessibilityService() {
                         } else {
                             suppressNextErrorPill = true
                         }
+                    }
+                    SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> {
+                        // Recognizer ne rok lagayi hai (18 Dec log) — turant
+                        // dobara start karne se rok lambi hoti hai. Cooldown
+                        // lagao, session band karo, wajah saaf batao.
+                        lastErrorWasRecoverable = false
+                        suppressNextErrorPill = true
+                        val waitSec = throttlePolicy.onThrottled()
+                        stopListeningSession()
+                        feedbackPillManager?.showMessage(
+                            "आवाज़ सेवा ने रोक लगाई है — $waitSec सेकंड बाद फिर चालू करो"
+                        )
                     }
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                     SpeechRecognizer.ERROR_CLIENT,
@@ -1127,6 +1142,12 @@ class VaaniAccessibilityService : AccessibilityService() {
                     recognizerInfo = speechEngine?.activeRecognizerSummary().orEmpty()
                 )
                 feedbackPillManager?.showMessage("कॉल चालू है — अभी नहीं सुन रहा")
+                return
+            }
+            if (throttlePolicy.isCoolingDown()) {
+                feedbackPillManager?.showMessage(
+                    "आवाज़ सेवा ने रोक लगाई है — ${throttlePolicy.remainingSeconds()} सेकंड बाद फिर चालू करो"
+                )
                 return
             }
             engine.resetTempOfflineFallback()
