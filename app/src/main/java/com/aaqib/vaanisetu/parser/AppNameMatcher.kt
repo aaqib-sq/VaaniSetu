@@ -83,7 +83,11 @@ object AppNameMatcher {
         // Chhota skeleton (2 akshar) sirf barabar ho tabhi mile —
         // "काम" (km) Camera (kmr) na khol de.
         if (shorter < 3) return 0.0
-        if (a.startsWith(b) || b.startsWith(a)) return 0.85
+        // Bug fix: prefix sirf ek akshar ke antar par — "बंद" (bnd)
+        // BandLab (bndlb) na khole, "फाइल" (fl) Files (fls) khule.
+        if ((a.startsWith(b) || b.startsWith(a)) &&
+            kotlin.math.abs(a.length - b.length) <= 1
+        ) return 0.85
         val dist = levenshtein(a, b)
         return 1.0 - dist.toDouble() / maxOf(a.length, b.length)
     }
@@ -101,6 +105,7 @@ object AppNameMatcher {
         // barabar skeleton milega (skeletonScore se).
         if (spoken.trim().length >= 4 && spokenSkel.length >= 2 &&
             labelSkel.length >= 3 &&
+            kotlin.math.abs(labelSkel.length - spokenSkel.length) <= 1 &&
             (labelSkel.startsWith(spokenSkel) || spokenSkel.startsWith(labelSkel))
         ) {
             best = maxOf(best, 0.85)

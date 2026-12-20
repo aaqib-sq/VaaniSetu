@@ -874,6 +874,18 @@ object HindiCommandParser {
             return VoiceCommand.NavigateBack
         }
 
+        // Bug fix (20 Dec log): kriya/screen shabd bare app nahi.
+        // "बंद" BandLab, "क्लोज" koi app, "स्टोरी/रील" Instagram ke
+        // andar doosra app khol rahe the.
+        when (text.lowercase()) {
+            "बंद", "बंध", "band" -> return VoiceCommand.Unknown(text)
+            "क्लोज", "close" -> return VoiceCommand.CloseCurrentApp
+            "स्टोरी", "story", "स्टोरीस" -> return VoiceCommand.ClickByText("story")
+            "रील", "रील्स", "reel", "reels" -> return VoiceCommand.ClickByText("reels")
+            "कॉल लगाओ", "call lagao" -> return VoiceCommand.Unknown(text)
+            "तेरी", "हम तेरी" -> return VoiceCommand.Unknown(text)
+        }
+
         // 7b. Akele bola gaya app naam (dictionary — exact + phonetic)
         HindiDictionary.resolveAppName(text, allowContains = false)?.let {
             return VoiceCommand.OpenApp(it)
@@ -882,7 +894,9 @@ object HindiCommandParser {
         // installed list se dhvani-roop milan — "क्लाउड", "फाइल", "म्यूजिक"
         // akele bolne par khulein (17 Dec log). Chhota vakya hi, taaki
         // baatcheet app na khol de.
+        val bareVerbTokens = setOf("लगाओ", "चालु", "चालू", "बंद", "क्लोज", "खोलो", "करो")
         if (tokens.size in 1..3 && text.length >= 3 &&
+            tokens.none { it.lowercase() in bareVerbTokens } &&
             VaaniAccessibilityService.isInstalledApp(text)
         ) {
             return VoiceCommand.OpenApp(text)

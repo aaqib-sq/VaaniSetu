@@ -165,7 +165,7 @@ object HindiDictionary {
         "dominos" to listOf("डोमिनोज़", "डोमिनोज", "domino's"),
 
         // --- Travel, Trains, Cabs & Government ---
-        "irctc" to listOf("आईआरसीटीसी", "रेल कनेक्ट", "रेल", "रेलवे", "railway", "irctc rail connect"),
+        "irctc" to listOf("आईआरसीटीसी", "रेल कनेक्ट", "रेलवे", "railway", "irctc rail connect"),
         "where is my train" to listOf("व्हेयर इज़ माई ट्रेन", "मेरी ट्रेन कहाँ है", "ट्रेन ऐप", "where is my train"),
         "ixigo" to listOf("इक्सिगो", "इक्सीगो", "ixigo trains"),
         "confirmtkt" to listOf("कन्फर्म टिकट", "कन्फर्मटिकट", "confirm ticket"),
