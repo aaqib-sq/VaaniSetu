@@ -847,8 +847,9 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         val snap = captureScreenSnapshot()
         if (ScreenSafetyPolicy.isSensitiveScreen(snap)) {
-            val firstCmd = parsed.firstOrNull()
-            if (firstCmd == null || !ScreenSafetyPolicy.isSafeSystemCommand(firstCmd)) {
+            // Audit fix: taala poori chain par — pehla step safe ho aur
+            // doosra TypeText ho to bhi poori chain rukegi.
+            if (!ScreenSafetyPolicy.chainAllowedOnSensitiveScreen(parsed)) {
                 DebugLogStore.record(
                     audioMode = audioMode,
                     rawTop = "",
@@ -931,6 +932,15 @@ class VaaniAccessibilityService : AccessibilityService() {
                 musicActive = isAudioMusicActive()
             )
             postStep(onStep, "कोई कमांड समझ नहीं आया।")
+            scheduleContinuousRestart()
+            return
+        }
+        // Macro/nBest se bani chain bhi taale se guzre (audit fix).
+        if (ScreenSafetyPolicy.isSensitiveScreen(captureScreenSnapshot()) &&
+            !ScreenSafetyPolicy.chainAllowedOnSensitiveScreen(commands)
+        ) {
+            postStep(onStep, "सुरक्षा के लिए संवेदनशील स्क्रीन पर कमांड बंद हैं")
+            feedbackPillManager?.showMessage("संवेदनशील स्क्रीन — कमांड बंद")
             scheduleContinuousRestart()
             return
         }
@@ -1266,6 +1276,16 @@ class VaaniAccessibilityService : AccessibilityService() {
                 return
             }
             val cmd = commands[index]
+            // Audit fix: har step se pehle taala dobara — chain ke beech
+            // sensitive screen khul jaye to aage ke unsafe step ruk jayein.
+            if (!ScreenSafetyPolicy.isSafeSystemCommand(cmd) &&
+                ScreenSafetyPolicy.isSensitiveScreen(captureScreenSnapshot())
+            ) {
+                postStep(onStep, "संवेदनशील स्क्रीन — बाकी स्टेप बंद")
+                feedbackPillManager?.showMessage("संवेदनशील स्क्रीन — कमांड बंद")
+                onComplete()
+                return
+            }
             index++
             executeOneAsync(cmd) { result ->
                 lastStepResult = result

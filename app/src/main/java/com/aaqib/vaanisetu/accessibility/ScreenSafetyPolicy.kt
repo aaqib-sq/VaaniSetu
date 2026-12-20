@@ -54,6 +54,13 @@ object ScreenSafetyPolicy {
 
     private val messagingSendExact = setOf("send", "भेजें", "भेजो", "सेंड")
 
+    // Audit fix (Claude, 20 Dec): financial/sensitive screen par ye aam
+    // label bhi paisa aage badhate hain — ALLOW_DIRECT nahi, BLOCKED.
+    private val financialConfirmKeywords = listOf(
+        "submit", "proceed", "confirm", "continue", "transfer",
+        "पुष्टि", "आगे बढ़ें", "जारी रखें"
+    )
+
     fun isFinancialPackage(packageName: String): Boolean {
         val p = packageName.trim().lowercase()
         if (p.isEmpty()) return false
@@ -80,6 +87,13 @@ object ScreenSafetyPolicy {
         }
         return false
     }
+
+    /**
+     * Audit fix: taala poori chain par hai, sirf pehle command par nahi.
+     * Sensitive screen par ek bhi unsafe step ho to poori chain ruke.
+     */
+    fun chainAllowedOnSensitiveScreen(commands: List<VoiceCommand>): Boolean =
+        commands.isNotEmpty() && commands.all { isSafeSystemCommand(it) }
 
     /** Harmless system/navigation commands remain allowed even on banking apps. */
     fun isSafeSystemCommand(cmd: VoiceCommand): Boolean = when (cmd) {
@@ -116,7 +130,12 @@ object ScreenSafetyPolicy {
 
         if (isSensitiveOrFinancialScreen) {
             if (financialButtonKeywords.any { combined.contains(it) } ||
-                label == "pay" || resId.contains("btn_pay") || resId.contains("pay_button")
+                label == "pay" || resId.contains("btn_pay") || resId.contains("pay_button") ||
+                financialConfirmKeywords.any { kw ->
+                    Regex("(?<![\\p{L}\\p{M}0-9])${Regex.escape(kw)}(?![\\p{L}\\p{M}0-9])")
+                        .containsMatchIn(combined)
+                } ||
+                label in messagingSendExact
             ) {
                 return ButtonSafety.BLOCKED
             }
