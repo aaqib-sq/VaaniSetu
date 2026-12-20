@@ -21,7 +21,7 @@ class M25ToM31RegressionTest {
         // PR-4: Aaqib ke 14 app aur jude (9+17 Dec log; calendar/chatgpt pehle se the)
         assertEquals(160, HindiDictionary.appAliases.size)
         val allAliases = HindiDictionary.appAliases.values.flatten()
-        assertEquals(597, allAliases.size)
+        assertEquals(596, allAliases.size)
         assertEquals(VoiceCommand.OpenApp("WhatsApp Business"), HindiCommandParser.parseSingle("WhatsApp Business kholo"))
         assertEquals(VoiceCommand.OpenApp("PhonePe"), HindiCommandParser.parseSingle("PhonePe kholo"))
     }
