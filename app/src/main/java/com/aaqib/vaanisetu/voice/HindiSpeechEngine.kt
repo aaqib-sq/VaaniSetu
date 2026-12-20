@@ -68,6 +68,7 @@ class HindiSpeechEngine(
     private var segmentedSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     private var segmentedSessionActive = false
     private var gotAnySegmentInSession = false
+    private var gotAnySegmentEver = false
     private val pipeRunning = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
     private var audioThread: Thread? = null
@@ -504,7 +505,10 @@ class HindiSpeechEngine(
 
                     // If segmented pipe wasn't accepted by this engine before delivering
                     // any segment, fall back seamlessly to standard mode once.
-                    if (wasSegmented && !gotAnySegmentInSession &&
+                    // Bug fix (20 Dec): pipe pehle kabhi chala ho to ek
+                    // error par hamesha ke liye SingleShot nahi — sirf
+                    // tab downgrade jab pipe kabhi chala hi na ho.
+                    if (wasSegmented && !gotAnySegmentInSession && !gotAnySegmentEver &&
                         (error == SpeechRecognizer.ERROR_AUDIO ||
                             error == SpeechRecognizer.ERROR_CLIENT ||
                             error == SpeechRecognizer.ERROR_SERVER ||
@@ -567,6 +571,7 @@ class HindiSpeechEngine(
                     traceOp("onSegment")
                     // Continuous pipe mode: deliver command while keeping mic pipe OPEN!
                     gotAnySegmentInSession = true
+                    gotAnySegmentEver = true
                     recoverRetryCount = 0
                     val matches = segmentResults.getStringArrayList(
                         SpeechRecognizer.RESULTS_RECOGNITION
