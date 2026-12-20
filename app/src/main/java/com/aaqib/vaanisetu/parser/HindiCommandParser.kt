@@ -1146,6 +1146,15 @@ object HindiCommandParser {
             return VoiceCommand.Unknown(rawOriginal, UnknownReason.NO_NOUN)
         }
 
+        // Audit fix: lamba vaakya bina kriya ke SetVolume na bane —
+        // "आवाज़ सौ प्रतिशत साफ़ है" baatcheet hai, command nahi.
+        // Chhota frame ("आवाज़ 50 प्रतिशत") ya kriya ("करो/रखो/set")
+        // ho tabhi aage.
+        val setVerbs = setOf("करो", "कर", "रखो", "रख", "दो", "set", "karo", "kar", "rakho", "do")
+        if (rawTokens.size > 4 && foldedTokens.none { it in setVerbs }) {
+            return VoiceCommand.Unknown(rawOriginal, UnknownReason.NO_NOUN)
+        }
+
         // 5. Unambiguous Volume + Range check (0..100, never silent clamp)
         val pct = numVal ?: return VoiceCommand.Unknown(rawOriginal, UnknownReason.NO_NOUN)
         if (pct !in 0..100) {

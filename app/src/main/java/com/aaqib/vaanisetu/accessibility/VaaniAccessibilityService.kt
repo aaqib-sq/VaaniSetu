@@ -247,6 +247,8 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private var pendingConfirmation: PendingConfirmation? = null
     private var chainCancelled = false
+    private var chainRunning = false
+    private var queuedChain: (() -> Unit)? = null
 
     // Timing log: action ke baad screen badalne ka intezaar. Pehla
     // doosri app ka window-change 3 second ke andar aaye to wahi
@@ -902,7 +904,11 @@ class VaaniAccessibilityService : AccessibilityService() {
         val commands = if (macro != null) {
             postStep(onStep, "मैक्रो चला: ${macro.triggerPhrase} ✓")
             HindiCommandParser.parseChain(macro.commandChain)
-        } else if (parsed.isEmpty() || parsed.all { it is VoiceCommand.Unknown }) {
+        } else if ((parsed.isEmpty() || parsed.all { it is VoiceCommand.Unknown }) &&
+            !ChatterPolicy.isChatter(text, parsed)
+        ) {
+            // Audit fix: baatcheet par n-best fallback nahi chalega —
+            // fallback se bana click chatter-rok se nikal jata tha.
             val fb = NBestPolicy.selectFallback(nBest) { alt ->
                 HindiCommandParser.parseChainWithNorm(alt, hasPendingConfirmation = pendingConfirmation != null)
             }
@@ -1262,12 +1268,21 @@ class VaaniAccessibilityService : AccessibilityService() {
         trace: TimingTrace? = null,
         onComplete: () -> Unit = {}
     ) {
+        // Audit fix: ek samay ek hi chain — doosri aaye to kataar mein
+        // (sirf ek), samaantar nahi. Pipe mein mic khula rehta hai.
+        if (chainRunning) {
+            queuedChain = {
+                executeChain(commands, onStep, rawTop, nBest, normLine, audioMode, pwdFocused, trace, onComplete)
+            }
+            return
+        }
+        chainRunning = true
         chainCancelled = false
         trace?.mark(TimingTrace.Stage.ACTION_START)
         var index = 0
         fun runNext() {
             if (chainCancelled) {
-                onComplete()
+                finishChain(onComplete)
                 return
             }
             if (index >= commands.size) {
@@ -1285,7 +1300,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 feedbackPillManager?.showMessage(
                     lastStepResult.ifBlank { "सभी स्टेप पूरे ✓" }
                 )
-                onComplete()
+                finishChain(onComplete)
                 return
             }
             val cmd = commands[index]
@@ -1296,7 +1311,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             ) {
                 postStep(onStep, "संवेदनशील स्क्रीन — बाकी स्टेप बंद")
                 feedbackPillManager?.showMessage("संवेदनशील स्क्रीन — कमांड बंद")
-                onComplete()
+                finishChain(onComplete)
                 return
             }
             index++
@@ -1348,6 +1363,14 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         runNext()
+    }
+
+    private fun finishChain(onComplete: () -> Unit) {
+        chainRunning = false
+        onComplete()
+        val next = queuedChain
+        queuedChain = null
+        next?.invoke()
     }
 
     private fun postStep(onStep: (String) -> Unit, text: String) {
