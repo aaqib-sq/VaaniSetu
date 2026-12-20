@@ -518,10 +518,11 @@ object HindiCommandParser {
         // Ye kaam abhi app karta nahi, saaf Unknown (fail-closed).
         val settingNouns = setOf(
             "ब्लूटूथ", "bluetooth", "वाईफाई", "वाई-फाई", "wifi",
-            "मोबाइल डाटा", "मोबाइल डेटा", "डाटा", "डेटा"
+            "मोबाइल डाटा", "मोबाइल डेटा", "डाटा", "डेटा",
+            "हॉटस्पॉट", "hotspot", "एयरप्लेन", "लोकेशन", "जीपीएस", "gps"
         )
         if (settingNouns.any { lower.startsWith(it) } &&
-            listOf("बंद", "चालु", "चालू", "ओं", "ऑन", "ऑफ", "on", "off")
+            listOf("बंद", "चालु", "चालू", "ओं", "ऑन", "ऑफ", "on", "off", "खोलो", "खोल", "open")
                 .any { lower.contains(it) }
         ) {
             return VoiceCommand.Unknown(text)
