@@ -2090,18 +2090,31 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun findEditableNode(): AccessibilityNodeInfo? {
         val root = rootInActiveWindow ?: return null
         root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let {
-            if (!it.isPassword) return it
+            if (it.isEditable && !it.isPassword) return it
+            // Cursor password field mein hai — kahin aur type nahi hoga.
+            if (it.isPassword) return null
         }
-        return findFirstEditableVisible(root)
+        // Audit fix: cursor na ho to pehla box andaze se nahi. Sirf ek
+        // hi dikhta editable ho (aam search box) to wahi; do ya zyada
+        // hon to null — galat box mein likhna/mitaana band.
+        val editables = ArrayList<AccessibilityNodeInfo>()
+        collectEditableVisible(root, editables)
+        return if (editables.size == 1) editables[0] else null
     }
 
-    private fun findFirstEditableVisible(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isEditable && node.isVisibleToUser && !node.isPassword) return node
+    private fun collectEditableVisible(
+        node: AccessibilityNodeInfo,
+        out: MutableList<AccessibilityNodeInfo>
+    ) {
+        if (out.size >= 2) return
+        if (node.isEditable && node.isVisibleToUser && !node.isPassword) {
+            out.add(node)
+        }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            findFirstEditableVisible(child)?.let { return it }
+            collectEditableVisible(child, out)
+            if (out.size >= 2) return
         }
-        return null
     }
 
     /**
@@ -2353,7 +2366,9 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun editFocusedText(clearAll: Boolean): String {
         val node = findEditableNode() ?: return "लिखने की जगह नहीं मिली"
         if (node.isPassword) return "पासवर्ड फील्ड में बदलाव नहीं करता"
-        val current = node.text?.toString().orEmpty()
+        // Audit fix: hint ko asli text mat samjho — khaali box mein
+        // "मिटाओ" hint ka aadha shabd asli text bana deta tha.
+        val current = TextInputPolicy.resolveExistingText(snapshotForNode(node))
         val updated = if (clearAll || current.isEmpty()) {
             ""
         } else {
