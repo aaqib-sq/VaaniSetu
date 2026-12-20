@@ -1712,6 +1712,9 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun findInstalledAppPackage(rawName: String): String? {
         val spoken = rawName.trim().lowercase()
         if (spoken.isEmpty()) return null
+        // Audit fix: app-naam chhota hota hai — lamba vaakya OpenApp
+        // payload ban jaye to usmein chhupa label app na khol de.
+        if (spoken.split(Regex("\\s+")).size > 4 || spoken.length > 40) return null
         // निजी उपनाम sabse pehle (CONTRACT §4) — "याद रखो" se seekha naam.
         AppAliasStore.get(this, spoken)?.let { pkg ->
             if (packageManager.getLaunchIntentForPackage(pkg) != null) return pkg
@@ -1725,21 +1728,32 @@ class VaaniAccessibilityService : AccessibilityService() {
 
         var bestPackage: String? = null
         var bestScore = -1
+        var tie = false
         for ((rawLabel, packageName) in apps) {
             val label = rawLabel.lowercase()
-            val pkg = packageName.lowercase()
+            // Audit fix: package-naam substring milaan hata diya —
+            // "app/android/samsung" bolne se pehla milta app khul
+            // sakta tha. query.contains(label) bhi sirf tab jab query
+            // label se zyada lambi na ho.
             val score = when {
                 label == query -> 100
                 label.contains(query) && query.length >= 3 -> 80
-                query.contains(label) && label.length >= 3 -> 70
-                pkg.contains(compactQuery) && compactQuery.length >= 3 -> 60
+                query.contains(label) && label.length >= 4 &&
+                    query.length <= label.length + 4 -> 70
                 else -> -1
             }
             if (score > bestScore) {
                 bestScore = score
                 bestPackage = packageName
+                tie = false
+            } else if (score == bestScore && score > 0 &&
+                bestPackage != null && packageName != bestPackage
+            ) {
+                tie = true
             }
         }
+        // Barabar score par chupchaap ek nahi — ambiguous, null.
+        if (tie) bestPackage = null
         if (bestPackage == null) {
             // App-naam setu (CONTRACT §4): dhvani-roop (skeleton) + similarity,
             // sirf installed labels mein. "फाइल"~Files, "गीत हब"~GitHub jaise
