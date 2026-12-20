@@ -15,6 +15,14 @@ class Phase5FrameBugTest {
     }
 
     @Test
+    fun bluetoothKholo_notOpenApp() {
+        for (w in listOf("ब्लूटूथ खोलो", "वाईफाई खोलो", "हॉटस्पॉट खोलो")) {
+            val cmds = HindiCommandParser.parseChain(w)
+            assertTrue(w, cmds.all { it is VoiceCommand.Unknown })
+        }
+    }
+
+    @Test
     fun sabhiCloseAndMinimize() {
         assertTrue(
             HindiCommandParser.parseChain("सभी क्लोज करो")
