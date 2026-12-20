@@ -10,7 +10,10 @@ object NBestPolicy {
     private val unsafeClickTargets = setOf(
         "send", "भेजो", "भेजें", "सेंड",
         "delete", "डिलीट", "हटाओ", "मिटाओ",
-        "uninstall", "अनइंस्टॉल"
+        "uninstall", "अनइंस्टॉल",
+        // Audit fix: n-best fallback se ye kabhi na dabein
+        "pay", "install", "reset", "confirm", "submit", "proceed",
+        "transfer", "भुगतान", "इंस्टॉल", "रीसेट", "रिसेट", "पुष्टि"
     )
 
     fun isCommandAllowed(cmd: VoiceCommand): Boolean = when (cmd) {
