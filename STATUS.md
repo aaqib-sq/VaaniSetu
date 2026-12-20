@@ -1,18 +1,18 @@
 # VaaniSetu — STATUS
 
-Updated: 2026-12-19. Maintained by Zeeni after every PR. Read this and
+Updated: 2026-12-20. Maintained by Zeeni after every PR. Read this and
 CONTRACT.md first; do not ask Aaqib to repeat what is written here.
 
 ## Current state
 
-- Main: `24786cdf` (PR-8 merged). 127 tests, CI green.
+- Main: `22adde0d` (PR-14 merged). 137 tests, CI green.
 - Phone: Galaxy F54 5G, Android 17 / One UI 9.0. PR-7 build installed;
   PR-8 not yet installed.
 - Workflow: branch + PR only, merge after CI green. Zeeni writes code.
   Claude reviews/advises only (read-only). Aaqib tests on phone and
   gives the verdict. CONTRACT.md changes only with Aaqib's approval.
 
-## Merged work (PR-1 to PR-8)
+## Merged work (PR-1 to PR-14)
 
 1. Timing log + CONTRACT.md (device-proven: recognizer is not the delay;
    biggest delay is Smart Wait ~4.7–5s when a button is not found).
@@ -24,6 +24,18 @@ CONTRACT.md first; do not ask Aaqib to repeat what is written here.
 6. Duplicate guard (1200ms) + partial-results app-cache warm-up.
 7. Chatter-stop (long sentence, no verb → silently ignored).
 8. Error 10 (ERROR_TOO_MANY_REQUESTS) throttle cooldown 30/60/120s.
+9. STATUS.md added (this file).
+10. Claude audit fix 1: sensitive-screen lock on whole chain and
+    every step; Submit/Proceed/Confirm/Send blocked on financial.
+11. Audit fix 2: strict app-name matching — no package substring,
+    ties never guess, short-skeleton prefix closed.
+12. Audit fix 3: no guessing text box (2+ boxes = null), hint never
+    becomes real text in edit.
+13. Audit fix 4: refresh+verify node before number/confirm click;
+    scroll hides numbers; badges 35 = parser limit.
+14. Audit fix 5: chain lock (one chain at a time, one queued),
+    chatter checked before n-best fallback, wider n-best unsafe
+    list, percent frame needs verb or short form.
 
 ## Open issues
 
@@ -33,8 +45,13 @@ CONTRACT.md first; do not ask Aaqib to repeat what is written here.
   `com.google.android.as` (Android System Intelligence) was removed.
   Test pending: restore only that package, retest old build.
   PR-8 cooldown is a guard, not a root-cause cure.
-- **Device verdict pending:** PR-2 to PR-8 builds, 9 Dec sentences
-  retest checklist already delivered to Aaqib.
+- **Device verdict pending:** PR-14 build (includes PR-2..13),
+  9 Dec sentences retest + Claude audit phone tests (10 items,
+  delivered in chat 2026-12-20). Claude audit verdict was
+  "ठीक करो"; all 5 findings fixed in PR-10..14, phone proof pending.
+  6 lower-severity audit points still open (debug-log privacy,
+  Pipe downgrade, CONTRACT §9 stale, receiver exported ≤12,
+  percent first-number, short TV-trigger sentences).
 - **Smart Wait delay:** button-not-found waits ~4.7–5s. No fix
   authorized yet.
 - **Hybrid dictation idea:** discussion only, not an order. Commands
