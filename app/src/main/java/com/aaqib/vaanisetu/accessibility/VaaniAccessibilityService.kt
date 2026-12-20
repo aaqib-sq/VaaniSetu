@@ -211,6 +211,10 @@ class VaaniAccessibilityService : AccessibilityService() {
     /** Atomic repeat stale hai ya nahi — package badla ho ya 60s beet gaye hon to stale. */
     private fun isAtomicRepeatStale(): Boolean {
         if (lastExecutedAt > 0L && (SystemClock.uptimeMillis() - lastExecutedAt) > 60_000L) return true
+        // Bug fix (20 Dec): "पीछे जाओ" ke baad "फिर से" — back se
+        // package badal jata hai, isliye stale mana gaya tha. Back
+        // dohrana hi iraada hai, package jaanch is par nahi.
+        if (lastExecutedCommand is VoiceCommand.NavigateBack) return false
         val stored = lastExecutedPackage ?: return false
         val current = currentForegroundPackage() ?: return false
         return stored != current

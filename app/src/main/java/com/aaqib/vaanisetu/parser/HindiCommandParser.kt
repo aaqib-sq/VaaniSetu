@@ -498,8 +498,33 @@ object HindiCommandParser {
         }
         // Close-all (recents screen ka button) — 17 Dec log mein pehle
         // Unknown tha, doosri baar nBest fallback se daba. Ab seedha frame.
-        if (lower in setOf("क्लोज ऑल", "ऑल क्लोज", "close all", "all close")) {
+        if (lower in setOf(
+                "क्लोज ऑल", "ऑल क्लोज", "close all", "all close",
+                "सभी क्लोज करो", "सभी क्लोज", "सब क्लोज करो", "सभी बंद करो"
+            )
+        ) {
             return VoiceCommand.ClickByText("close all")
+        }
+        // Bug fix (20 Dec): minimize = Home, ignore nahi.
+        if (lower in setOf(
+                "मिनीमाइज", "मिनिमाइज", "मिनीमाइज करो", "मिनिमाइज करो",
+                "मिनीमीजे", "minimize", "minimise"
+            )
+        ) {
+            return VoiceCommand.GoHome
+        }
+        // Bug fix: setting-cheez (bluetooth/data/wifi) app nahi —
+        // "ब्लूटूथ बंद करो" Home gaya tha, "चालु करो" app khola tha.
+        // Ye kaam abhi app karta nahi, saaf Unknown (fail-closed).
+        val settingNouns = setOf(
+            "ब्लूटूथ", "bluetooth", "वाईफाई", "वाई-फाई", "wifi",
+            "मोबाइल डाटा", "मोबाइल डेटा", "डाटा", "डेटा"
+        )
+        if (settingNouns.any { lower.startsWith(it) } &&
+            listOf("बंद", "चालु", "चालू", "ओं", "ऑन", "ऑफ", "on", "off")
+                .any { lower.contains(it) }
+        ) {
+            return VoiceCommand.Unknown(text)
         }
         if (lower in setOf(
                 "स्क्रीनशॉट लो", "स्क्रीनशॉट खींचो", "स्क्रीनशॉट", "स्क्रीन कैप्चर",
