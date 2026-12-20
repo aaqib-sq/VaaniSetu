@@ -94,6 +94,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     private var feedbackPillManager: FeedbackPillManager? = null
     private var speechEngine: HindiSpeechEngine? = null
     private var numberedNodes: List<AccessibilityNodeInfo> = emptyList()
+    private var numberedLabels: List<String> = emptyList()
+    private var numberedPackage: String = ""
     private enum class DisambigAction {
         CLICK, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, LONG_PRESS
     }
@@ -743,6 +745,17 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
         val curPkg = currentForegroundPackage().orEmpty()
         if (pending.packageName.isNotEmpty() && curPkg != pending.packageName) {
+            postStep(onStep, "स्क्रीन बदल गई — रद्द किया")
+            feedbackPillManager?.showMessage("स्क्रीन बदल गई — रद्द किया")
+            scheduleContinuousRestart()
+            return
+        }
+        // Audit fix: pushti wala node bhi taaza jaancho — 10 second
+        // purana node sirf package dekhkar nahi dabega.
+        val freshOk = try { pending.node.refresh() } catch (_: Exception) { false }
+        if (!freshOk || !pending.node.isVisibleToUser ||
+            nodeLabel(pending.node) != pending.label
+        ) {
             postStep(onStep, "स्क्रीन बदल गई — रद्द किया")
             feedbackPillManager?.showMessage("स्क्रीन बदल गई — रद्द किया")
             scheduleContinuousRestart()
@@ -1569,8 +1582,14 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         is VoiceCommand.SetVolume -> setVolumePercent(cmd.percent)
-        is VoiceCommand.Scroll -> if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
-        is VoiceCommand.Swipe -> if (swipe(cmd.direction)) "स्वाइप हो गया ✓" else "स्वाइप नहीं हो पाया"
+        is VoiceCommand.Scroll -> {
+            hideNumbers()
+            if (scroll(cmd.direction)) "स्क्रॉल हो गया ✓" else "स्क्रॉल नहीं हो पाया"
+        }
+        is VoiceCommand.Swipe -> {
+            hideNumbers()
+            if (swipe(cmd.direction)) "स्वाइप हो गया ✓" else "स्वाइप नहीं हो पाया"
+        }
         is VoiceCommand.SwipeOnNumber -> swipeOnNumber(cmd.number, cmd.direction)
         is VoiceCommand.LongPressNumber -> longPressNumber(cmd.number)
         is VoiceCommand.ScrollToEdge -> performScrollToEdgeSync(cmd.toTop)
@@ -1812,7 +1831,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         found.sortWith(compareBy({ it.boundsTop() }, { it.boundsLeft() }))
-        return found.take(40)
+        return found.take(35)
     }
 
     private fun AccessibilityNodeInfo.boundsTop(): Int {
@@ -1831,6 +1850,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         val nodes = collectClickableNodes()
         if (nodes.isEmpty()) return false
         numberedNodes = nodes
+        numberedLabels = nodes.map { nodeLabel(it) }
+        numberedPackage = currentForegroundPackage().orEmpty()
         overlayManager.showNumbers(nodes)
         return true
     }
@@ -1849,6 +1870,8 @@ class VaaniAccessibilityService : AccessibilityService() {
     private fun hideNumbers() {
         if (::overlayManager.isInitialized) overlayManager.hideNumbers()
         numberedNodes = emptyList()
+        numberedLabels = emptyList()
+        numberedPackage = ""
         disambiguationNodes = emptyList()
         pendingDisambigPackage = ""
         pendingDisambigExpiresAtMs = 0L
@@ -1867,6 +1890,19 @@ class VaaniAccessibilityService : AccessibilityService() {
             numberedNodes.getOrNull(cmd.number - 1)
         } ?: return if (cmd.isLast) "आखिरी नंबर नहीं मिला" else "नंबर ${cmd.number} नहीं मिला"
         val display = if (cmd.isLast) "आखिरी नंबर" else "नंबर ${cmd.number}"
+        // Audit fix: purana node andaze se nahi — refresh karke label
+        // aur package milao; screen badli ho (scroll) to ruko.
+        val idx = if (cmd.isLast) numberedNodes.lastIndex else cmd.number - 1
+        val expectedLabel = numberedLabels.getOrNull(idx).orEmpty()
+        val freshOk = try { node.refresh() } catch (_: Exception) { false }
+        if (!freshOk || !node.isVisibleToUser ||
+            (numberedPackage.isNotEmpty() &&
+                currentForegroundPackage().orEmpty() != numberedPackage) ||
+            (expectedLabel.isNotEmpty() && nodeLabel(node) != expectedLabel)
+        ) {
+            hideNumbers()
+            return "स्क्रीन बदल गई — फिर 'नंबर दिखाओ' बोलें"
+        }
         val res = evaluateAndClickNode(display, node)
         hideNumbers()
         return res
