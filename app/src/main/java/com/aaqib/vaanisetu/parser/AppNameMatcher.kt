@@ -96,7 +96,11 @@ object AppNameMatcher {
         // Lamba bola naam (4+ akshar) chhote skeleton prefix par bhi mile:
         // "फाइल" (fl) ~ Files (fls). "काम" (3 akshar) isse bahar hai.
         val labelSkel = skeleton(label)
+        // Audit fix: label ka skeleton 2 akshar ka ho (Meta AI = mt) to
+        // prefix par 0.85 nahi — "मीटिंग" Meta AI na khol de. Sirf
+        // barabar skeleton milega (skeletonScore se).
         if (spoken.trim().length >= 4 && spokenSkel.length >= 2 &&
+            labelSkel.length >= 3 &&
             (labelSkel.startsWith(spokenSkel) || spokenSkel.startsWith(labelSkel))
         ) {
             best = maxOf(best, 0.85)
@@ -109,17 +113,26 @@ object AppNameMatcher {
         return maxOf(sim, best)
     }
 
-    /** Installed labels mein sabse achha match, threshold se neeche null. */
+    /**
+     * Installed labels mein sabse achha match, threshold se neeche null.
+     * Audit fix: barabar score par do alag label hon to null — chupchaap
+     * pehla/aakhri chunna galat app kholta tha, ab "app nahi mila"
+     * aayega aur poora naam bolna padega.
+     */
     fun bestMatch(spoken: String, labels: List<String>, minScore: Double = MIN_SCORE): String? {
         var bestLabel: String? = null
         var bestScore = minScore
+        var tie = false
         for (label in labels) {
             val s = score(spoken, label)
-            if (s >= bestScore) {
+            if (s > bestScore) {
                 bestScore = s
                 bestLabel = label
+                tie = false
+            } else if (s == bestScore && bestLabel != null && label != bestLabel) {
+                tie = true
             }
         }
-        return bestLabel
+        return if (tie) null else bestLabel
     }
 }
