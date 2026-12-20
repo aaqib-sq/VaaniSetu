@@ -248,6 +248,7 @@ class VaaniAccessibilityService : AccessibilityService() {
     private var pendingConfirmation: PendingConfirmation? = null
     private var chainCancelled = false
     private var chainRunning = false
+    private var suppressPartialPillUntilMs = 0L
     private var queuedChain: (() -> Unit)? = null
 
     // Timing log: action ke baad screen badalne ka intezaar. Pehla
@@ -935,6 +936,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                 isPasswordFocused = pwdFocused,
                 musicActive = isAudioMusicActive()
             )
+            feedbackPillManager?.hide()
+            suppressPartialPillUntilMs = SystemClock.uptimeMillis() + 6_000L
             scheduleContinuousRestart()
             return
         }
@@ -995,7 +998,11 @@ class VaaniAccessibilityService : AccessibilityService() {
                 // garam kar lo, taaki final par PackageManager query
                 // action ko dheema na kare. Partial par action kabhi nahi.
                 refreshLauncherCacheIfStale()
-                feedbackPillManager?.showListening(partial)
+                // Bug fix: reel/baatcheet ke partial pill ko loop mein
+                // na rakhein — chatter ke baad kuch der partial pill band.
+                if (SystemClock.uptimeMillis() >= suppressPartialPillUntilMs) {
+                    feedbackPillManager?.showListening(partial)
+                }
                 onServicePartialText?.invoke(partial)
             },
             onFinalResults = { results, trace ->
