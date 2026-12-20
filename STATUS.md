@@ -5,14 +5,14 @@ CONTRACT.md first; do not ask Aaqib to repeat what is written here.
 
 ## Current state
 
-- Main: `22adde0d` (PR-14 merged). 137 tests, CI green.
+- Main: `2a2482f8` (PR-18 merged). 142 tests, CI green.
 - Phone: Galaxy F54 5G, Android 17 / One UI 9.0. PR-7 build installed;
   PR-8 not yet installed.
 - Workflow: branch + PR only, merge after CI green. Zeeni writes code.
   Claude reviews/advises only (read-only). Aaqib tests on phone and
   gives the verdict. CONTRACT.md changes only with Aaqib's approval.
 
-## Merged work (PR-1 to PR-14)
+## Merged work (PR-1 to PR-18)
 
 1. Timing log + CONTRACT.md (device-proven: recognizer is not the delay;
    biggest delay is Smart Wait ~4.7–5s when a button is not found).
@@ -36,6 +36,14 @@ CONTRACT.md first; do not ask Aaqib to repeat what is written here.
 14. Audit fix 5: chain lock (one chain at a time, one queued),
     chatter checked before n-best fallback, wider n-best unsafe
     list, percent frame needs verb or short form.
+15. STATUS.md updated through PR-14.
+16. Device-log bug 1: bare command/screen words (बंद/क्लोज/स्टोरी/
+    रील/कॉल लगाओ) never open wrong app; matcher prefix one-letter
+    gap only; bare alias रेल removed.
+17. Bug 2: chatter hides pill + 6s partial-pill suppression; Pipe
+    downgrade only if pipe never worked.
+18. Bug 3: bluetooth/wifi/data guard (Unknown), सभी क्लोज करो,
+    मिनीमाइज = Home, back-repeat package check exempt.
 
 ## Open issues
 
@@ -45,9 +53,9 @@ CONTRACT.md first; do not ask Aaqib to repeat what is written here.
   `com.google.android.as` (Android System Intelligence) was removed.
   Test pending: restore only that package, retest old build.
   PR-8 cooldown is a guard, not a root-cause cure.
-- **Device verdict pending:** PR-14 build (includes PR-2..13),
-  9 Dec sentences retest + Claude audit phone tests (10 items,
-  delivered in chat 2026-12-20). Claude audit verdict was
+- **Device verdict pending:** PR-18 build (includes PR-2..17),
+  9 Dec sentences retest + Claude audit phone tests (10 items) +
+  18-20 Dec bug retest (बंद/क्लोज/स्टोरी/रील, pill loop, bluetooth). Claude audit verdict was
   "ठीक करो"; all 5 findings fixed in PR-10..14, phone proof pending.
   6 lower-severity audit points still open (debug-log privacy,
   Pipe downgrade, CONTRACT §9 stale, receiver exported ≤12,
