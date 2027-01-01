@@ -33,7 +33,7 @@ android {
 
     // Model files bina compress kiye rakho — assets se seedha copy hote hain.
     androidResources {
-        noCompress += listOf("tzf", "onnx")
+        noCompress += listOf("tzf", "onnx", "gz")
     }
 
     signingConfigs {
