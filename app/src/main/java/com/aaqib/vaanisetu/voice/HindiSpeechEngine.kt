@@ -130,6 +130,7 @@ class HindiSpeechEngine(
     fun activeRecognizerSummary(): String {
         return try {
             val engineId = SpeechEngineConfig.getEngineId(context)
+            if (engineId == SpeechEngineConfig.ENGINE_TINYASR) return "tinyasr-hindi|on_device"
             val base = if (engineId.startsWith("component:")) {
                 val pkg = ComponentName.unflattenFromString(engineId.removePrefix("component:"))?.packageName ?: engineId
                 val ver = try { context.packageManager.getPackageInfo(pkg, 0).versionName ?: "?" } catch (_: Exception) { "?" }
@@ -156,11 +157,15 @@ class HindiSpeechEngine(
 
     fun isCurrentlyListening(): Boolean = isListening
 
-    fun isUsingSegmentedPipe(): Boolean = segmentedSessionActive
+    fun isUsingSegmentedPipe(): Boolean = segmentedSessionActive && tinyAsr == null
+
+    fun isUsingTinyAsr(): Boolean =
+        tinyAsr != null || SpeechEngineConfig.getEngineId(context) == SpeechEngineConfig.ENGINE_TINYASR
 
     fun startListening() {
         if (SpeechEngineConfig.getEngineId(context) == SpeechEngineConfig.ENGINE_TINYASR) {
             if (tinyAsr?.isRunning() == true) return
+            segmentedSessionActive = false
             isListening = true
             val engine = TinyAsrEngine(
                 context,
@@ -170,7 +175,11 @@ class HindiSpeechEngine(
                 },
                 onPartialText = onPartialText,
                 onFinalText = { text -> deliverFinal(listOf(text)) },
-                onErrorText = onErrorText
+                onErrorText = { msg ->
+                    lastErrorWasSegmented = false
+                    lastErrorGotSegment = false
+                    onErrorText(msg)
+                }
             )
             tinyAsr = engine
             engine.start()
