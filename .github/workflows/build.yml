@@ -51,8 +51,8 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           mkdir -p app/src/main/cpp/prebuilt/arm64-v8a app/src/main/assets
           cp /tmp/tinyasr/target/aarch64-linux-android/release/libtinyasr.a app/src/main/cpp/prebuilt/arm64-v8a/
-          gunzip -c /tmp/tinyasr/models/hi-mr-ur.tzf.gz > app/src/main/assets/hi-mr-ur.tzf
-          gunzip -c /tmp/tinyasr/models/silero_vad.onnx.gz > app/src/main/assets/silero_vad.onnx
+          cp /tmp/tinyasr/models/hi-mr-ur.tzf.gz app/src/main/assets/
+          cp /tmp/tinyasr/models/silero_vad.onnx.gz app/src/main/assets/
           ls -lh app/src/main/cpp/prebuilt/arm64-v8a/ app/src/main/assets/
 
       - name: Run unit tests

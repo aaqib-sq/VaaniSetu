@@ -68,11 +68,16 @@ class TinyAsrEngine(
     private fun post(block: () -> Unit) = mainHandler.post(block)
 
     private fun modelFile(assetName: String): File {
+        // Assets mein .gz rakha hai (APK chhota), pehli baar kholkar filesDir mein.
         val out = File(context.filesDir, assetName)
         if (!out.exists() || out.length() == 0L) {
-            context.assets.open(assetName).use { input ->
-                out.outputStream().use { input.copyTo(it) }
+            val tmp = File(context.filesDir, "$assetName.tmp")
+            context.assets.open("$assetName.gz").use { raw ->
+                java.util.zip.GZIPInputStream(raw).use { input ->
+                    tmp.outputStream().use { input.copyTo(it) }
+                }
             }
+            tmp.renameTo(out)
         }
         return out
     }
