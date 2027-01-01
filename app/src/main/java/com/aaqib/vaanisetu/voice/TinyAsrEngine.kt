@@ -119,27 +119,63 @@ class TinyAsrEngine(
 
             val committed = StringBuilder()
             val shorts = ShortArray(CHUNK_SAMPLES)
+            var lastPartial = ""
+            var lastSpeechAt = System.currentTimeMillis()
+            var lastTextChangeAt = 0L
+            var utteranceStartAt = 0L
             while (running.get()) {
                 val read = record.read(shorts, 0, shorts.size)
                 if (read <= 0) {
                     if (!running.get()) break
                     continue
                 }
+                var sumSq = 0.0
+                for (i in 0 until read) { val v = shorts[i] / 32768.0; sumSq += v * v }
+                val rms = kotlin.math.sqrt(sumSq / read)
+                val now = System.currentTimeMillis()
+                if (rms > SPEECH_RMS) {
+                    lastSpeechAt = now
+                    if (utteranceStartAt == 0L) utteranceStartAt = now
+                }
                 val floats = FloatArray(read) { shorts[it] / 32768f }
                 val json = TinyAsrNative.sessionPush(session, floats)
                 val (partial, finalText, endOfTurn) = parseEvents(json, committed)
-                if (partial != null) post { onPartialText(partial) }
-                if (endOfTurn) {
+                if (partial != null && partial != lastPartial) {
+                    lastPartial = partial
+                    lastTextChangeAt = now
+                    post { onPartialText(partial) }
+                }
+                if (finalText != null && finalText != lastPartial && partial == null) {
+                    lastTextChangeAt = now
+                }
+                val hasText = committed.isNotEmpty() || lastPartial.isNotEmpty()
+                // eou na aaye to bhi: 900ms khamoshi = baat khatm. Warna
+                // session reset hi nahi hota tha aur shabd jama hote rehte
+                // the (pehla "back" gayab, doosre mein dono ek saath).
+                // RMS-khamoshi par bharosa nahi: shor/echo mein rms
+                // threshold se upar rehta hai, final kabhi aata hi nahi
+                // tha aur baat jama hoti rehti thi (Good morning x3,
+                // macro 30-40s late). Text 1.4s sthir = baat khatm.
+                val silenceDone = hasText && lastTextChangeAt != 0L &&
+                    now - lastTextChangeAt >= TEXT_STABLE_FINAL_MS
+                val tooLong = hasText && utteranceStartAt != 0L &&
+                    now - utteranceStartAt >= MAX_UTTERANCE_MS
+                if (endOfTurn || silenceDone || tooLong) {
                     val finishJson = TinyAsrNative.sessionFinish(session)
                     val (_, finishFinal, _) = parseEvents(finishJson, committed)
-                    val text = (finishFinal ?: finalText ?: committed.toString()).trim()
+                    val text = (finishFinal ?: finalText ?: lastPartial).trim()
                     committed.setLength(0)
+                    lastPartial = ""
+                    utteranceStartAt = 0L
+                    lastTextChangeAt = 0L
+                    lastSpeechAt = now
                     TinyAsrNative.sessionFree(session)
                     session = TinyAsrNative.sessionNew(models, "hi")
                     if (session == 0L) {
                         post { onErrorText("TinyASR session fail: " + TinyAsrNative.lastError()) }
                         return
                     }
+                    post { onPartialText("") }
                     if (text.isNotEmpty()) post { onFinalText(text) }
                 }
             }
@@ -217,5 +253,8 @@ class TinyAsrEngine(
     companion object {
         private const val SAMPLE_RATE = 16000
         private const val CHUNK_SAMPLES = 5120 // 320ms
+        private const val SPEECH_RMS = 0.012
+        private const val TEXT_STABLE_FINAL_MS = 1400L
+        private const val MAX_UTTERANCE_MS = 8000L
     }
 }
