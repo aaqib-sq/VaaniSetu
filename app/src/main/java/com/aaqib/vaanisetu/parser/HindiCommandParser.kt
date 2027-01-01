@@ -796,18 +796,21 @@ object HindiCommandParser {
         parseTargetedSwipe(rawTrimmed, lower)?.let { return it }
 
         // 4. Search-submit (rawClean se payload nikalo taaki nukta/digits/ASR-split surakshit rahen)
+        // TinyASR ka aakhri "." search-frame ke $ anchor ko todta tha —
+        // match ke liye aakhri punctuation hatao, beech ka payload waisa hi.
         val rawClean = HindiDictionary.cleanFillers(rawTrimmed)
+        val rawCleanSearch = rawClean.trimEnd('.', '!', '?', '।', ',', ';', ':').trim()
         Regex("(?i)^(.+?)\\s+(लिखकर|likhkar|लिख\\s+कर|likh\\s+kar|लिख\\s+के|likh\\s+ke|टाइप\\s+करके|type\\s+karke)\\s+(सर्च|search)(\\s+(करो|karo))?$")
-            .find(rawClean)?.let {
+            .find(rawCleanSearch)?.let {
                 val query = it.groupValues[1].trim()
                 if (query.isNotEmpty()) {
                     return VoiceCommand.TypeText(query, submitAfterType = true)
                 }
             }
-        Regex("(?i)^(सर्च|search)\\s+(करो|karo)\\s+(.+)$").find(rawClean)?.let {
+        Regex("(?i)^(सर्च|search)\\s+(करो|karo)\\s+(.+)$").find(rawCleanSearch)?.let {
             return VoiceCommand.TypeText(it.groupValues[3].trim(), submitAfterType = true)
         }
-        Regex("(?i)^(.+?)\\s+(सर्च|search)\\s+(करो|karo)$").find(rawClean)?.let {
+        Regex("(?i)^(.+?)\\s+(सर्च|search)\\s+(करो|karo)$").find(rawCleanSearch)?.let {
             val query = it.groupValues[1].trim()
             if (query.isNotEmpty()) {
                 return VoiceCommand.TypeText(query, submitAfterType = true)
@@ -816,7 +819,7 @@ object HindiCommandParser {
         if (lower == "सर्च करो" || lower == "search karo") {
             return VoiceCommand.ClickByText("सर्च")
         }
-        Regex("(?i)^(सर्च|search)\\s+(.+)$").find(rawClean)?.let {
+        Regex("(?i)^(सर्च|search)\\s+(.+)$").find(rawCleanSearch)?.let {
             val rest = it.groupValues[2].trim()
             val restTokens = rest.split(" ")
             if (restTokens.none { token -> matchesRoot(token, clickRoots) }) {

@@ -65,18 +65,18 @@ object MacroStore {
      * Isse Devanagari mein save macro Hinglish bolne par (ya ulta) bhi milta hai.
      */
     fun findByTrigger(context: Context, spoken: String): Macro? {
-        val normalizedSpoken = spoken.trim().lowercase()
+        val normalizedSpoken = com.aaqib.vaanisetu.parser.TextNormalizer.normalizeForMatch(spoken).lowercase()
         if (normalizedSpoken.isEmpty()) return null
         val macros = loadAll(context)
         // 1. Exact match
         for (macro in macros) {
-            val trigger = macro.triggerPhrase.trim().lowercase()
+            val trigger = com.aaqib.vaanisetu.parser.TextNormalizer.normalizeForMatch(macro.triggerPhrase).lowercase()
             if (trigger.isNotEmpty() && normalizedSpoken == trigger) return macro
         }
         // 2. Exact contains — word-boundary safe (chhota trigger bade
         // shabd ke beech mein na mile, jaise "न्यूज़" in "न्यूज़ीलैंड")
         for (macro in macros) {
-            val trigger = macro.triggerPhrase.trim().lowercase()
+            val trigger = com.aaqib.vaanisetu.parser.TextNormalizer.normalizeForMatch(macro.triggerPhrase).lowercase()
             if (trigger.isNotEmpty() && containsWord(normalizedSpoken, trigger)) return macro
         }
         // 3. Phonetic key contains (cross-script: "मॉर्निंग न्यूज़" ↔ "morning news")

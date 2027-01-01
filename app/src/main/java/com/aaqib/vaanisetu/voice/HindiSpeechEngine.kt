@@ -56,6 +56,7 @@ class HindiSpeechEngine(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
+    private var tinyAsr: TinyAsrEngine? = null
     private var isListening = false
     private var usingOnDevice = false
 
@@ -129,6 +130,7 @@ class HindiSpeechEngine(
     fun activeRecognizerSummary(): String {
         return try {
             val engineId = SpeechEngineConfig.getEngineId(context)
+            if (engineId == SpeechEngineConfig.ENGINE_TINYASR) return "tinyasr-hindi|on_device"
             val base = if (engineId.startsWith("component:")) {
                 val pkg = ComponentName.unflattenFromString(engineId.removePrefix("component:"))?.packageName ?: engineId
                 val ver = try { context.packageManager.getPackageInfo(pkg, 0).versionName ?: "?" } catch (_: Exception) { "?" }
@@ -155,9 +157,34 @@ class HindiSpeechEngine(
 
     fun isCurrentlyListening(): Boolean = isListening
 
-    fun isUsingSegmentedPipe(): Boolean = segmentedSessionActive
+    fun isUsingSegmentedPipe(): Boolean = segmentedSessionActive && tinyAsr == null
+
+    fun isUsingTinyAsr(): Boolean =
+        tinyAsr != null || SpeechEngineConfig.getEngineId(context) == SpeechEngineConfig.ENGINE_TINYASR
 
     fun startListening() {
+        if (SpeechEngineConfig.getEngineId(context) == SpeechEngineConfig.ENGINE_TINYASR) {
+            if (tinyAsr?.isRunning() == true) return
+            segmentedSessionActive = false
+            isListening = true
+            val engine = TinyAsrEngine(
+                context,
+                onListeningChanged = { listening ->
+                    isListening = listening
+                    onListeningChanged(listening)
+                },
+                onPartialText = onPartialText,
+                onFinalText = { text -> deliverFinal(listOf(text)) },
+                onErrorText = { msg ->
+                    lastErrorWasSegmented = false
+                    lastErrorGotSegment = false
+                    onErrorText(msg)
+                }
+            )
+            tinyAsr = engine
+            engine.start()
+            return
+        }
         val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
@@ -288,6 +315,8 @@ class HindiSpeechEngine(
     }
 
     fun stopListening() {
+        tinyAsr?.stop()
+        tinyAsr = null
         stoppingIntentionally = true
         pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRetryRunnable = null
@@ -306,6 +335,8 @@ class HindiSpeechEngine(
     }
 
     fun destroy() {
+        tinyAsr?.stop()
+        tinyAsr = null
         stoppingIntentionally = true
         pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRetryRunnable = null

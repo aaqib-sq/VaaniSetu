@@ -21,6 +21,7 @@ object SpeechEngineConfig {
 
     const val ENGINE_ON_DEVICE = "on_device"
     const val ENGINE_SYSTEM_DEFAULT = "system_default"
+    const val ENGINE_TINYASR = "tinyasr_hindi"
 
     const val LANG_HINDI = "hi-IN"
     const val LANG_BILINGUAL = "bilingual"
@@ -60,6 +61,7 @@ object SpeechEngineConfig {
         val options = ArrayList<SpeechEngineOption>()
         options.add(SpeechEngineOption(ENGINE_ON_DEVICE, UiLanguage.t(context, "engineOnDevice")))
         options.add(SpeechEngineOption(ENGINE_SYSTEM_DEFAULT, UiLanguage.t(context, "engineSystemDefault")))
+        options.add(SpeechEngineOption(ENGINE_TINYASR, "TinyASR Hindi (offline, test)"))
         val intent = Intent(RecognitionService.SERVICE_INTERFACE)
         val services = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -89,6 +91,7 @@ object SpeechEngineConfig {
         when (engineId) {
             ENGINE_ON_DEVICE -> return UiLanguage.t(context, "engineOnDevice")
             ENGINE_SYSTEM_DEFAULT -> return UiLanguage.t(context, "engineSystemDefault")
+            ENGINE_TINYASR -> return "TinyASR Hindi (offline, test)"
         }
         return listEngines(context).firstOrNull { it.id == engineId }?.label
             ?: engineId.removePrefix("component:").substringAfterLast("/")

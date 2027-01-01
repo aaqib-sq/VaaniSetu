@@ -794,8 +794,11 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun currentAudioModeLabel(): String =
-        if (speechEngine?.isUsingSegmentedPipe() == true) "Pipe" else "SingleShot"
+    private fun currentAudioModeLabel(): String = when {
+        speechEngine?.isUsingTinyAsr() == true -> "TinyASR"
+        speechEngine?.isUsingSegmentedPipe() == true -> "Pipe"
+        else -> "SingleShot"
+    }
 
     private fun handleSpokenTextInternal(
         text: String,
@@ -1031,7 +1034,11 @@ class VaaniAccessibilityService : AccessibilityService() {
                     }
                 }
                 val eng = speechEngine
-                val errMode = if (eng?.lastErrorWasSegmented == true) "Pipe" else "SingleShot"
+                val errMode = when {
+                    eng?.isUsingTinyAsr() == true -> "TinyASR"
+                    eng?.lastErrorWasSegmented == true -> "Pipe"
+                    else -> "SingleShot"
+                }
                 val diagDetail = "$errorMsg (seg=${eng?.lastErrorWasSegmented}, gotSeg=${eng?.lastErrorGotSegment}, retry=${eng?.lastErrorRetryCount}, ops=[${eng?.recentOpsSummary()}])"
                 DebugLogStore.record(
                     audioMode = errMode,

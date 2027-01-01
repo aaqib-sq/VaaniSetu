@@ -13,6 +13,27 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // TinyASR experiment: sirf arm64 (F54). Doosre ABI par .so nahi hai.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += ""
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    // Model files bina compress kiye rakho — assets se seedha copy hote hain.
+    androidResources {
+        noCompress += listOf("tzf", "onnx", "gz")
     }
 
     signingConfigs {
