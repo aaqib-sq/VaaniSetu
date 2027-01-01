@@ -72,7 +72,7 @@ class TinyAsrEngine(
         val out = File(context.filesDir, assetName)
         if (!out.exists() || out.length() == 0L) {
             val tmp = File(context.filesDir, "$assetName.tmp")
-            context.assets.open("$assetName.gz").use { raw ->
+            context.assets.open("$assetName.gzdata").use { raw ->
                 java.util.zip.GZIPInputStream(raw).use { input ->
                     tmp.outputStream().use { input.copyTo(it) }
                 }
