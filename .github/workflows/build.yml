@@ -30,6 +30,31 @@ jobs:
         env:
           VAANISETU_KEYSTORE_BASE64: ${{ secrets.VAANISETU_KEYSTORE_BASE64 }}
 
+
+      - name: Build TinyASR native lib + Hindi model (experiment)
+        run: |
+          set -e
+          git clone https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
+          cd /tmp/tinyasr && git checkout 388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454
+          rustup target add aarch64-linux-android
+          NDK="$ANDROID_NDK_HOME"
+          if [ -z "$NDK" ]; then NDK=$(ls -d $ANDROID_HOME/ndk/* | sort -V | tail -1); fi
+          echo "NDK=$NDK"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [target.aarch64-linux-android]
+          linker = "$TOOLCHAIN/aarch64-linux-android26-clang"
+          ar = "$TOOLCHAIN/llvm-ar"
+          EOF
+          cargo build --release --features c-api --target aarch64-linux-android
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p app/src/main/cpp/prebuilt/arm64-v8a app/src/main/assets
+          cp /tmp/tinyasr/target/aarch64-linux-android/release/libtinyasr.a app/src/main/cpp/prebuilt/arm64-v8a/
+          gunzip -c /tmp/tinyasr/models/hi-mr-ur.tzf.gz > app/src/main/assets/hi-mr-ur.tzf
+          gunzip -c /tmp/tinyasr/models/silero_vad.onnx.gz > app/src/main/assets/silero_vad.onnx
+          ls -lh app/src/main/cpp/prebuilt/arm64-v8a/ app/src/main/assets/
+
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
 
