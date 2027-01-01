@@ -155,7 +155,7 @@ class TinyAsrEngine(
                 // RMS-khamoshi par bharosa nahi: shor/echo mein rms
                 // threshold se upar rehta hai, final kabhi aata hi nahi
                 // tha aur baat jama hoti rehti thi (Good morning x3,
-                // macro 30-40s late). Text 1.4s sthir = baat khatm.
+                // macro 30-40s late). Text 0.9s sthir = baat khatm.
                 val silenceDone = hasText && lastTextChangeAt != 0L &&
                     now - lastTextChangeAt >= TEXT_STABLE_FINAL_MS
                 val tooLong = hasText && utteranceStartAt != 0L &&
@@ -254,7 +254,7 @@ class TinyAsrEngine(
         private const val SAMPLE_RATE = 16000
         private const val CHUNK_SAMPLES = 5120 // 320ms
         private const val SPEECH_RMS = 0.012
-        private const val TEXT_STABLE_FINAL_MS = 1400L
+        private const val TEXT_STABLE_FINAL_MS = 900L
         private const val MAX_UTTERANCE_MS = 8000L
     }
 }

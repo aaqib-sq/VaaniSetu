@@ -46,6 +46,10 @@ object TextNormalizer {
     private val zwjRegex = Regex("[\\u200C\\u200D\\uFEFF]")
     private val multiSpaceRegex = Regex("\\s+")
     private val percentAttachedRegex = Regex("(\\d)%")
+    // TinyASR vakya ke aakhir mein "." lagata hai ("पीछे जाओ.") — match
+    // ke liye shabd se chipka sentence-punctuation hatao. Decimal (3.5)
+    // surakshit: aage space/aakhir ho tabhi katega. Raw payload nahi chhoota.
+    private val sentencePunctRegex = Regex("(?<=[\\p{L}\\p{M}0-9])[.!?।,;:]+(?=\\s|$)")
 
     fun normalizeForMatch(raw: String): String {
         if (raw.isBlank()) return ""
@@ -55,6 +59,7 @@ object TextNormalizer {
         if (s.isEmpty()) return ""
         s = s.map { devanagariDigits[it] ?: it }.joinToString("")
         s = percentAttachedRegex.replace(s, "$1 %")
+        s = sentencePunctRegex.replace(s, "")
         for (rule in matchRejoinRules) {
             s = rule.regex.replace(s, rule.replacement)
         }
